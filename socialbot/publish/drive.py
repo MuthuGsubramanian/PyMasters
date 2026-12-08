@@ -331,7 +331,7 @@ def _collect_item_payloads(item: dict) -> tuple[list[tuple[str, str, bytes]], li
     media = item.get("media") if isinstance(item.get("media"), dict) else {}
     seen_paths: set[Path] = set()
     disk_files: list[tuple[str, str, Path]] = []
-    for key in ("gif", "video", "thumbnail", "srt"):
+    for key in ("image", "gif", "video", "thumbnail", "srt"):
         raw = media.get(key)
         if not raw:
             continue

@@ -175,11 +175,12 @@ def _upload_image(path: str) -> str:
     return val["image"]
 
 
-def _post(commentary: str, media_urn: str, title: str) -> str:
+def _post(commentary: str, media_urn: str | None, title: str = "") -> str:
     body = {"author": author_urn(), "commentary": commentary, "visibility": "PUBLIC",
             "distribution": {"feedDistribution": "MAIN_FEED", "targetEntities": [], "thirdPartyDistributionChannels": []},
-            "content": {"media": {"title": title[:200], "id": media_urn}},
             "lifecycleState": "PUBLISHED", "isReshareDisabledByAuthor": False}
+    if media_urn:
+        body["content"] = {"media": {"title": title[:200], "id": media_urn}}
     r = requests.post(f"{API}/posts", headers=_h(), json=body, timeout=60)
     if r.status_code != 201:
         raise LinkedInError(f"post {r.status_code}: {r.text[:300]}")
@@ -187,11 +188,25 @@ def _post(commentary: str, media_urn: str, title: str) -> str:
 
 
 def publish(item: dict) -> dict:
-    d, media = item["draft"], item["media"]
+    d, media = item["draft"], item.get("media") or {}
     text = little_text(d["post"], d.get("hashtags") or [])
     title = (d.get("animation") or {}).get("title") or item["topic"]
-    # LinkedIn gets the animated GIF (the visualised concept) only; videos and Shorts are for YouTube (owner,
-    # 2026-11-04). No video fallback: a missing GIF fails the post instead of publishing a video.
+    mode = media.get("media_mode") or d.get("media_mode") or "gif"
+
+    # Format variance (owner directive 2026-12-09): mix pure human text posts, crisp static infographic cards,
+    # and animated explainer GIFs (never videos on LinkedIn — videos/Shorts stay on YouTube).
+    if mode == "text_only":
+        post_urn = _post(text, None, title)
+        return {"id": post_urn, "url": f"https://www.linkedin.com/feed/update/{post_urn}/", "media": "text_only",
+                "as": active_profile()}
+    if mode == "static_card":
+        img_path = media.get("image")
+        if not img_path:
+            raise LinkedInError("LinkedIn static_card post missing rendered PNG image")
+        urn = _upload_image(img_path)
+        post_urn = _post(text, urn, title)
+        return {"id": post_urn, "url": f"https://www.linkedin.com/feed/update/{post_urn}/", "media": "image",
+                "as": active_profile()}
     if not media.get("gif"):
         raise LinkedInError("LinkedIn posts need the animated GIF; none was rendered")
     urn = _upload_image(media["gif"])

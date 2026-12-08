@@ -182,10 +182,11 @@ def test_zero_cost_hybrid_short_influencer_and_long_conversational_no_presenter(
     from socialbot.render import scenes as S
     from socialbot.render import video as V
 
-    # 1) Verify configuration matches owner's hybrid rules ($0, Short influencer ON, Long presenter OFF)
-    assert config.SHORT_LIVE_INFLUENCER is True
+    # 1) Verify configuration matches owner's human-voice rules ($0, robotic stock avatar OFF by default, Indian-English neural voices ON)
+    assert config.SHORT_LIVE_INFLUENCER is False
     assert config.LONG_LIVE_PRESENTER is False
     assert config.LONG_CONVERSATIONAL_AUDIO is True
+    assert all(v.startswith("en-IN-") for v in config.EDGE_SHORT_VOICES)
     assert isinstance(avatar.get_avatar_adapter("google_zero_cost"), avatar.GoogleZeroCostAvatarAdapter)
 
     # 2) Verify prompts & hard_checks embrace "Vanakkam nanba and nanbis!" while keeping Hindi banned
@@ -202,7 +203,7 @@ def test_zero_cost_hybrid_short_influencer_and_long_conversational_no_presenter(
     }
     sp = briefs.short_prompt(les)
     lp = briefs.long_prompt(les)
-    assert "Vanakkam nanba and nanbis!" in sp
+    assert "HUMAN CONVERSATIONAL VOICE" in sp
     assert "Vanakkam nanba and nanbis!" in lp
     assert "Ananya:" in lp and "Vaathiyaar:" in lp
 

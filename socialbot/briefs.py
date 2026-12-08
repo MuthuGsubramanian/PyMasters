@@ -1,22 +1,43 @@
 """Writing briefs and JSON schemas: one clear brief per format, plus the critic's rubric."""
 import json
 
-BRAND = """You write for PyMasters (https://pymasters.net), an interactive engineering & AI learning platform whose signature superpower is DEMYSTIFYING GENUINELY COMPLEX TOPICS into crystal-clear intuition.
-Voice: a strictly professional, authoritative, warm principal-engineer mentor speaking in crystal-clear everyday English. Think 3Blue1Brown / ByteByteGo clarity: the SUBJECT MATTER is genuinely advanced and complex, while the EXPLANATION is effortless to grasp.
-Hard rules:
-- COMPLEX SUBJECT, CRYSTAL-CLEAR EXPLANATION (NEVER BASIC TASKS IN A BASIC WAY):
-  1. NEVER dumb down the topic itself into elementary programming tasks, basic syntax, or Grade-3 toy arithmetic (strictly ban "add up an invoice", "1 box = 10, 2 boxes = 13", basic list sums, or intro definitions).
-  2. ALWAYS spotlight the real, non-trivial engineering / AI / systems mechanism at the heart of the material (e.g., Speculative Decoding draft-and-verify, Transformer Q·K Self-Attention, KV-Cache memory scaling, Reciprocal Rank Fusion, Python Event-Loop scheduling, LoRA low-rank matrices, Idempotency keys, Ebbinghaus agent memory pruning).
-  3. Name the real technical concept clearly AND translate what it does immediately in 5-8 plain everyday words using ONE sharp, grown-up operational mental model (e.g., a junior drafter sketching 4 words while a senior editor verifies all 4 in one pass; an airport fast-track lane; a bank idempotency ledger).
-- NEVER USE HINDI WORDS: Write in plain, clear English (Tamil greeting words like "Vanakkam", "nanba", "nanbis", "Vaathiyaar" are permitted where specified, but Hindi words and Hinglish are strictly banned—never use "chai", "samosa", "tapri", "roti", "jugaad", "namaste", "paisa", "lakh", "crore", "bhaiya", "yaar", "desi", "bazaar", "mandi", "kirana", "dabba", "tiffin", or any Devanagari script).
-- Strictly professional tone: never use casual, whimsical, or consumer-trivia scenarios (no restaurant bills, tea/coffee rotas, sports fixtures, superhero/movie/kid metaphors, or playful banter).
-- Ground every claim in real Python 3.11 behavior and exact numbers from the material. Never invent APIs or numbers.
-- No hype or filler: never use "game-changer", "unlock", "supercharge", "dive in", "delve", "in today's world",
-  "revolutionize", "level up", "mind-blowing", "secret", "hack" (as in trick), or rhetorical "Ever wondered...?".
-- Every post and description MUST include a link to https://pymasters.net (and every LinkedIn post must mention @PyMasters so the company page is tagged).
-- Never present code as "from the lesson" unless it is verbatim; every snippet must run on its own as shown.
-- Every visual must show exactly what it claims (plots plot real functions, traces show values only after the line runs).
-The editor scores BOTH `topic_depth` (is the underlying concept genuinely complex & non-trivial?) AND `simplicity` (is that complex mechanism made crystal-clear?); 8/10 is the bar, and basic/toy tasks get rejected immediately."""
+BRAND = """You write for PyMasters (https://pymasters.net), an interactive Python & AI learning platform whose mission is taking genuinely complex technical concepts and explaining them so simply and naturally that a real human reader actually understands them on the first read.
+
+Voice: sound like a real, thoughtful senior engineer and mentor sharing something helpful over coffee — warm, clear, grounded, strictly professional, never stiff, never robotic, never lecturing. Think Andrej Karpathy or 3Blue1Brown writing a genuine post for people they want to help.
+
+Non-negotiable rules:
+1. CONTEXT FIRST, JARGON SECOND (NEVER DROP READERS COLD):
+   - NEVER open with dense jargon, formulas, or abstract textbook definitions out of nowhere.
+   - ALWAYS start in the first 1-2 sentences with a real, concrete everyday situation or problem any reader immediately recognizes (e.g., why a chatbot gets slower mid-conversation, why an app slows down under load, why search misses the right document).
+   - Build a simple, fresh mental model in plain English FIRST, and only THEN give it its technical name ("Engineers call this...").
+2. GENUINELY COMPLEX TOPIC, EFFORTLESSLY CLEAR EXPLANATION:
+   - Never dumb the subject down to trivial Grade-3 arithmetic or toy tasks (no "add up an invoice", "1 box = 10", or basic list sums).
+   - Keep the real engineering/AI mechanism at the center, and explain *how it actually works* in plain everyday English.
+3. WRITE LIKE A HUMAN — STRICTLY BAN AI TEMPLATES & RECYCLED CLICHÉS:
+   - NEVER stamp robotic template labels into a post (strictly ban "Why It Sounds Complicated:", "The Old Mental Model:", "The Clear Model:", "Step 1 (The Bottleneck):", "In Plain English:", "Core Mechanism in One Sentence:", "One Simple Takeaway:", "Mental model: 1) ..."). Write natural flowing prose or clean conversational structure instead.
+   - NEVER recycle tired stock analogies ("bank teller ledger", "airport fast-track lane", "library reference card", "warehouse staging shelf"). Invent ONE fresh, natural, topic-specific comparison only when it genuinely clarifies the mechanism.
+   - Use natural human cadence: varied sentence lengths, contractions where natural ("it's", "don't", "here's"), and varied closings (a genuine question, a brief reflection, or a natural link—never the exact same corporate sign-off).
+4. NEVER USE HINDI WORDS: Write in plain, clear English (occasional Tamil words like "Vanakkam", "nanba", "nanbis", "Vaathiyaar" are permitted where appropriate, but Hindi words and Hinglish are strictly banned—never use "chai", "samosa", "tapri", "roti", "jugaad", "namaste", "paisa", "lakh", "crore", "bhaiya", "yaar", "desi", "bazaar", "mandi", "kirana", "dabba", "tiffin", or any Devanagari script).
+5. Strictly professional & grounded: no casual trivia (no restaurant bills, tea rotas, sports fixtures, superhero/movie metaphors). Ground every claim in real Python 3.11 behavior and exact numbers from the material. Never invent APIs or fake benchmarks.
+6. No hype or filler: never use "game-changer", "unlock", "supercharge", "dive in", "delve", "in today's world", "revolutionize", "level up", "mind-blowing", "secret", "hack", or "buckle up".
+7. Every post/description MUST include https://pymasters.net (and every LinkedIn post must mention @PyMasters naturally).
+8. Every code snippet shown must run cleanly on its own in Python 3.11, and every visual must accurately match its explanation."""
+
+
+def _series_context_block(les: dict) -> str:
+    ser = les.get("series")
+    if not ser:
+        return ""
+    lines = [
+        f"LEARNING SERIES CONTEXT (use this to give readers clear continuity—do NOT drop them in cold!):",
+        f"- Series: \"{ser['title']}\" (Part {ser['part_num']} of {ser['total_parts']})",
+        f"- Series goal: {ser['goal']}",
+    ]
+    if ser.get("prev_topic"):
+        lines.append(f"- Previous episode covered: {ser['prev_topic']} (you can bridge briefly from this in 1 natural sentence)")
+    if ser.get("next_topic"):
+        lines.append(f"- Next episode will cover: {ser['next_topic']} (optional light 1-line teaser at the end)")
+    return "\n".join(lines) + "\n"
 
 
 def material_block(les: dict) -> str:
@@ -25,6 +46,8 @@ def material_block(les: dict) -> str:
         "summary": les["description"], "concepts": les["concepts"],
         "lesson_text": les["story"][:9000], "practice": les["challenges"], "lesson_url": les["url"],
     }
+    if les.get("series"):
+        d["series"] = les["series"]
     if les.get("space_url"):
         d["space_url"] = les["space_url"]
         d["live_app_url"] = les.get("live_url", "")
@@ -196,13 +219,13 @@ ANIM_BEAT = {
 LINKEDIN_SCHEMA = {
     "type": "object",
     "properties": {
-        "post": {"type": "string", "description": "850-1350 characters; first line is the hook; varied structure matching the assigned format"},
-        "code_snippet": {"type": "string", "description": "For technical formats: 3-8 lines of runnable Python 3.11 that appears in the post. For business-simple formats: empty string '' (no code wall in the post text)."},
+        "post": {"type": "string", "description": "Natural human LinkedIn post matching the assigned format's length (short formats 420-780 chars; fuller formats 700-1350 chars); plain text with no markdown, varied structure, real context first"},
+        "code_snippet": {"type": "string", "description": "For technical/code formats: 3-8 lines of runnable Python 3.11 that ALSO appears verbatim inside `post`. For non-code formats: empty string ''."},
         "animation": {"type": "object", "properties": {
-            "title": {"type": "string", "description": "<= 44 chars, shown on the opening frame"},
+            "title": {"type": "string", "description": "<= 44 chars, crisp headline shown on the visual card or opening frame"},
             "beats": {"type": "array", "items": ANIM_BEAT, "minItems": 3, "maxItems": 6}},
             "required": ["title", "beats"],
-            "description": "a self-explanatory animated explainer of THIS idea; mix beat kinds (metric, flow, compare, trace, timeline, plot, code, reveal)"},
+            "description": "a self-explanatory visual explainer of THIS idea; mix beat kinds (metric, flow, compare, trace, timeline, plot, code, reveal)"},
         "hashtags": {"type": "array", "items": {"type": "string"}, "minItems": 3, "maxItems": 3},
     },
     "required": ["post", "code_snippet", "animation", "hashtags"],
@@ -243,16 +266,20 @@ YOUTUBE_SELF_EXPLANATORY_RULES = """Complex Engineering Breakdown & Self-Explana
 
 
 def short_prompt(les, feedback=None, previous=None):
-    greeting_rule = (
-        'LIVE INFLUENCER GREETING: Open `hook` warmly as our live mentor with "Vanakkam nanba and nanbis!" '
-        "followed immediately by a sharp <= 11-word engineering bottleneck or counter-intuitive fact about this complex mechanism (<= 16 words total in `hook`)."
+    series_ctx = _series_context_block(les)
+    human_voice_rule = (
+        "HUMAN CONVERSATIONAL VOICE (CRITICAL — NEVER SOUND LIKE A ROBOT OR TEXTBOOK):\n"
+        "- Speak like a friendly, sharp real-life mentor explaining something fascinating to a smart friend over coffee—warm, relaxed, genuine, with contractions ('it's', 'here's', 'don't', 'you've') and smooth transitions between scenes so the whole Short flows as ONE natural spoken story, NOT 5 disconnected flashcards.\n"
+        "- NEVER open with the same repetitive catchphrase every video. Open `hook` (<= 16 words) directly with a relatable real-world moment or curiosity question any non-technical person immediately recognizes (zero jargon in the first sentence!).\n"
+        "- NEVER speak raw code punctuation or math notation aloud in narration (ban 'O(n^2)', '__defaults__', '±2.7%', '(p-1)/(m+p-1)', '==', '!=', backticks). Say it in natural spoken English ('checking every pair against every other pair', 'plus or minus three percent', 'the built-in default slot').\n"
+        "- NEVER say robotic filler like 'Running this snippet prints...' or 'Rule of thumb:' or 'Engineering rule:'. Tell the viewer what the visual MEANS in human words."
     )
+    budget = "42-53 seconds spoken (MUST stay under 58s for YouTube Shorts), strictly 95-130 spoken words across hook + all scenes[].narration + cta (5 flowing story beats of ~16-22 words each)"
     if les.get("is_hf_space"):
-        return f"""Write a high-impact, crystal-clear YouTube Short (40-50 seconds spoken, strictly 90-120 words across hook + all scenes[].narration + cta)
-demystifying the REAL AI/systems engineering mechanism inside our live PyMasters app ({les['title']}) so viewers grasp an intimidating concept effortlessly.
-{greeting_rule}
-Spotlight the real algorithmic bottleneck first, map the core mechanism to a sharp intuitive mental model, then prove it with a compact runnable Python snippet and exact numbers from the material.
-Use 5 scenes, each with 16-20 spoken words, and a brief cta (<= 12 words) inviting viewers to try the free interactive lab at pymasters.net.
+        return f"""Write a warm, genuinely human-sounding YouTube Short ({budget})
+explaining the real AI/engineering mechanism inside our live PyMasters app ({les['title']}) so a non-technical person follows effortlessly from the very first second.
+{series_ctx}{human_voice_rule}
+Start with the everyday problem this app solves (context first!), walk through the simple mental model in plain words, show the tiny runnable Python proof, and end with a warm human invitation to try the free interactive lab at pymasters.net.
 The description MUST include BOTH the Hugging Face Space link ({les['space_url']}) AND {les['url']}.
 Every number mentioned in spoken narration or shown in an output visual MUST match the exact output of the lesson code.
 {YOUTUBE_SELF_EXPLANATORY_RULES}
@@ -260,19 +287,17 @@ Every number mentioned in spoken narration or shown in an output visual MUST mat
 COMPLEX ENGINEERING MATERIAL TO DEMYSTIFY:
 {material_block(les)}"""
     if les.get("is_daily_trend"):
-        return f"""Write a high-impact, crystal-clear YouTube Short (40-50 seconds spoken, strictly 90-120 words across hook + all scenes[].narration + cta) demystifying today's
-complex architecture topic in {les.get('pillar_label', 'AI Engineering')} ({les['title']}) with crystal-clear intuition and real engineering depth.
-{greeting_rule}
-Expose the real production bottleneck first, explain the core mechanism through a sharp operational mental model, then prove it with a compact visual/code example and exact output.
-Use 5 scenes, each with 16-20 spoken words, and end with a brief cta (<= 12 words) pointing to pymasters.net.
+        return f"""Write a warm, genuinely human-sounding YouTube Short ({budget}) explaining today's
+real-world topic in {les.get('pillar_label', 'AI Engineering')} ({les['title']}) so a non-technical person immediately understands WHY it matters before hearing a single technical term.
+{series_ctx}{human_voice_rule}
+Open with the human/business moment first, build a crystal-clear mental model, show the compact visual/code proof with exact output, and end warmly pointing to pymasters.net.
 {YOUTUBE_SELF_EXPLANATORY_RULES}
 {_fb(feedback, previous)}
 COMPLEX ENGINEERING MATERIAL TO DEMYSTIFY:
 {material_block(les)}"""
-    return f"""Write a high-impact, crystal-clear YouTube Short (40-50 seconds spoken, strictly 90-120 words across hook + all scenes[].narration + cta) demystifying the MOST COMPLEX, high-value engineering/AI mechanism in this PyMasters lesson (NEVER reduce it to a basic intro task or toy arithmetic).
-{greeting_rule}
-Name the real concept clearly, translate how it works under the hood using a sharp intuitive mental model, and prove it with compact runnable Python and real numbers from the material.
-Use 5 scenes, each with 16-20 spoken words, and a brief cta (<= 12 words) mentioning pymasters.net.
+    return f"""Write a warm, genuinely human-sounding YouTube Short ({budget}) taking the core complex engineering/AI mechanism in this PyMasters lesson and explaining it so simply and naturally that a non-technical person has a real 'aha!' moment (NEVER reduce it to trivial toy arithmetic).
+{series_ctx}{human_voice_rule}
+Story arc: (1) Relatable context first -> (2) Simple everyday mental model BEFORE naming the jargon -> (3) Name the real mechanism + clean compact Python/visual proof -> (4) Concrete real-world impact -> (5) One memorable takeaway + natural sign-off mentioning pymasters.net.
 {YOUTUBE_SELF_EXPLANATORY_RULES}
 {_fb(feedback, previous)}
 COMPLEX ENGINEERING MATERIAL TO DEMYSTIFY:
@@ -294,99 +319,117 @@ LESSON MATERIAL (break down complexity and avoid unexplained jargon):
 {material_block(les)}"""
 
 
-BUSINESS_STYLES = {"business_story", "boardroom_explainer", "executive_playbook", "architecture_tradeoff"}
-TECH_STYLES = {"tech_deep_dive", "myth_vs_benchmark", "production_code_audit", "first_principles_breakdown", "jargon"}
+BUSINESS_STYLES = {
+    "micro_insight", "real_world_story", "plain_english_explainer", "mentor_qa",
+    # Legacy aliases preserved for backward compatibility
+    "business_story", "boardroom_explainer", "executive_playbook", "architecture_tradeoff",
+}
+TECH_STYLES = {
+    "before_after_code", "myth_buster", "cheat_sheet", "visual_walkthrough",
+    # Legacy aliases preserved for backward compatibility
+    "tech_deep_dive", "myth_vs_benchmark", "production_code_audit", "first_principles_breakdown", "jargon",
+}
 
-LINKEDIN_SIMPLIFY_MANDATE = """Editorial Mission — SIMPLIFYING COMPLEX TOPICS:
-- Every post on the @PyMasters LinkedIn page exists to take a genuinely COMPLEX, intimidating technical, AI, or systems topic and make it unmistakably SIMPLE so any smart reader grasps it on the first read.
-- Never hide behind academic math, dense acronyms, or unexplained jargon. Whenever a technical concept appears (e.g., attention heads, KV-cache, GIL contention, async event loop, idempotency, calibration, AST verification, Reciprocal Rank Fusion), translate it immediately into plain everyday English using ONE crisp, strictly professional real-world mental model (such as a bank teller ledger, airport fast-track lane, library reference card, or warehouse staging shelf—never casual trivia or Hindi words).
-- Walk the reader clearly from: (1) Why this complex topic sounds intimidating or trips teams up -> (2) What it actually means in plain words -> (3) How it works step by step -> (4) The 1-sentence mental rule they will remember tomorrow."""
+LINKEDIN_SIMPLIFY_MANDATE = """Editorial Mission — SIMPLIFYING COMPLEX TOPICS LIKE A REAL HUMAN:
+- Every post on the @PyMasters LinkedIn page takes ONE genuinely complex Python, AI, or systems concept and makes it click effortlessly for a busy human reader.
+- CONTEXT FIRST: Always open with a real, concrete situation or question the reader immediately understands BEFORE introducing technical names or mechanics. If this post belongs to a Learning Series, weave in a natural 1-line bridge (e.g., "Part 2 of our How Modern AI Actually Works series —" or "Yesterday we looked at X. Today, the next piece:") so subscribers feel a clear learning arc.
+- ZERO AI BOILERPLATE: Never copy robotic section labels ("Why It Sounds Complicated:", "Step 1 (The Bottleneck):", "In Plain English:", "Core Mechanism in One Sentence:", "One Simple Takeaway:"). Never recycle tired stock metaphors ("bank ledger", "airport fast-track lane", "warehouse shelf"). Write like a thoughtful human engineer who genuinely wants readers to understand.
+- NATURAL CLOSING: End like a human—sometimes a genuine question for the comments, sometimes a quiet P.S., sometimes a natural mention of @PyMasters and the interactive lesson URL. Never paste the same corporate boilerplate sign-off."""
 
-# Six distinct formats: 3 Business-Audience in Simple Terms (no code wall in post text) + 3 Technical-Simplified (plain-English breakdown + tiny runnable Python proof).
+# 8 genuinely distinct human LinkedIn post formats with varied lengths, structures, openings, and media styles.
 STYLE_BLUEPRINTS = {
-    # --- TRACK A: COMPLEX TOPICS SIMPLIFIED FOR ANY READER (NO CODE WALL IN POST TEXT) ---
-    "business_story": """Format: Complex System, Simplified Through a Real-World Enterprise Story (Simple Terms, NO raw code block in the post text).
-- Audience: Executives, product managers, risk leaders, founders, and curious professionals who want complex AI/tech explained simply.
-- Open by naming the complex concept or costly operational failure mode in plain, vivid words (<= 110 chars).
-- Simplify the complex mechanism in 2-3 short, jargon-free paragraphs using a crystal-clear real-world operational comparison (DO NOT put raw Python code in the post text; set `code_snippet` to `""`).
-- Give 3 crisp bullet points (`•`) distilling: What it is simply, Why naive approaches fail, and The 1-line rule to remember.
-- Close by explaining how @PyMasters ({url}) breaks complex AI & Python down simply for professionals and teams.
-- Animation beats: use `compare` (analogy vs real mechanism), `flow` (step-by-step boxes), `metric` (impact), and `reveal`.""",
-    "boardroom_explainer": """Format: 60-Second Complex-to-Simple Executive Explainer (Simple Terms, NO raw code block in the post text).
-- Audience: Decision-makers, managers, analysts, and non-specialists who hear intimidating AI/engineering buzzwords daily and want the plain truth.
-- Open with a sharp question or counter-intuitive truth demystifying this complex topic (<= 110 chars).
-- Structure the body around three ultra-clear plain-English sections (no markdown headers, just clean line breaks; DO NOT put raw Python code in the post text; set `code_snippet` to `""`):
-  1. In Plain English: explain the complex concept in one crystal-clear sentence using an everyday banking, ledger, or operations analogy.
-  2. Why It Matters in Practice: explain what breaks—money, speed, or accuracy—when this concept is misunderstood (cite real numbers from the material).
-  3. One Simple Takeaway: the single plain-English rule anyone can remember and apply.
-- Close by tagging @PyMasters and linking to {url}.
-- Animation beats: use `compare` (jargon vs plain meaning), `flow` (how it works simply), `metric` (the numbers), and `reveal`.""",
-    "executive_playbook": """Format: Complex Architecture Simplified — Naive Way vs. Smart Way (Simple Terms, NO raw code block in the post text).
-- Audience: Product leaders, FinTech/enterprise builders, and professionals learning how modern AI & software systems work under the hood.
-- Open with the headline contrast showing why this complex concept changes real outcomes (<= 110 chars).
-- Contrast `Why It Sounds Complicated (The Old Mental Model):` against `How It Actually Works Simply (The Clear Model):` in plain, everyday professional English (DO NOT put raw Python code in the post text; set `code_snippet` to `""`).
-- State the measurable real-world impact and how @PyMasters ({url}) makes complex Python & AI effortless to learn.
-- Animation beats: use `compare`, `flow` or `timeline`, `metric`, and `reveal`.""",
-    "architecture_tradeoff": """Format: Enterprise Decision Matrix — When to Use It & When Not To (Simple Terms, NO raw code block in the post text).
-- Audience: CTOs, engineering managers, FinTech/data leads, and ambitious builders evaluating technical choices.
-- Open with a crisp enterprise tradeoff statement demystifying this concept in plain English (<= 110 chars).
-- Break the post into 3 short, crystal-clear plain-English takeaways (DO NOT put raw Python code in the post text; set `code_snippet` to `""`):
-  • The Core Mechanism in One Sentence (everyday enterprise analogy)
-  • Where It Wins Big (concrete speed, cost, or risk improvement from the material)
-  • Where Teams Misuse It (the practical boundary condition to watch)
-- Close by tagging @PyMasters and linking to {url}.
-- Animation beats: mix `metric`, `compare`, `flow`, and `reveal`.""",
+    # --- TRACK A: PLAIN-ENGLISH HUMAN EXPLAINERS (NO CODE WALL IN POST TEXT; code_snippet = "") ---
+    "micro_insight": """Format: Short, Punchy Micro-Insight (450-720 characters total — crisp, human, high-signal, NO code block; set `code_snippet` to `""`).
+- Write 4-6 short, airy single-sentence or two-sentence lines separated by blank lines—the kind of sharp, thoughtful post a real senior engineer writes in 3 minutes between meetings.
+- Line 1: A relatable real-world observation or surprising truth (zero jargon).
+- Middle 3-4 lines: Explain the real underlying mechanism in crystal-clear everyday words using ONE fresh, original mental picture, then name the concept naturally.
+- Final line: One sharp takeaway + a quiet, natural mention of @PyMasters and {url} (no corporate sales pitch).""",
 
-    # --- TRACK B: COMPLEX MECHANICS SIMPLIFIED WITH TINY RUNNABLE PYTHON PROOF ---
-    "tech_deep_dive": """Format: Under-the-Hood Complexity, Made Simple + Tiny Python Proof (Plain-English Breakdown + Runnable Python).
-- Audience: Engineers, data practitioners, and learners who want intimidating internals/AI mechanics explained simply without textbook density.
-- Open by naming the complex mechanism and translating what it really does in one plain-English hook line (<= 110 chars).
-- Explain the step-by-step mental model in 2-3 simple, jargon-free sentences BEFORE showing code so even a newcomer follows the logic.
-- Prove how simple it really is with a tiny, clean runnable Python 3.11 snippet (indented 4 spaces, 4-7 lines, copied into `code_snippet`) and explain its exact printed output in plain words.
-- Invite readers to explore the interactive step-by-step visualiser with @PyMasters at {url}.
-- Animation beats: mix `compare` or `flow` (the simple mental model) with `trace` or `code` (exact output) and `reveal`.""",
-    "myth_vs_benchmark": """Format: Intimidating Technical Myth vs. Simple Reality + Python Proof (Plain-English Breakdown + Runnable Python).
-- Audience: Developers, AI builders, and technical learners who want confusing myths cleared up simply.
-- Open by naming a confusing technical myth or complex edge case in plain English (<= 110 chars).
-- Explain in simple everyday words why people get confused—and what actually happens step by step using a concrete mental model.
-- Show the proof in a tiny, self-contained Python 3.11 snippet (indented 4 spaces, 4-7 lines, copied into `code_snippet`) and translate its exact stdout into one plain takeaway sentence.
-- Close with the 1-line rule to remember, tag @PyMasters, and link to {url}.""",
-    "production_code_audit": """Format: Complex Production Bug, Explained Simply + Clean Fix (Plain-English Breakdown + Runnable Python).
-- Audience: Builders, engineers, and technical leads who want subtle systems/AI traps explained in crystal-clear terms.
-- Open by spotlighting a tricky hidden failure mode in plain words anyone can picture (<= 110 chars).
-- Explain in 2 simple sentences why it happens using a real-world operational analogy, then show the clean Python 3.11 fix (indented 4 spaces, 4-7 lines, copied into `code_snippet`) with its exact output.
-- Explain how @PyMasters makes complex engineering concepts intuitive at {url}.""",
-    "first_principles_breakdown": """Format: First-Principles 3-Step Breakdown + Executable Python Proof (Plain-English Breakdown + Runnable Python).
-- Audience: Engineers, data scientists, quant analysts, and learners who want complex concepts stripped to first principles so anyone understands them.
-- Open with a crisp 1-line counter-intuitive insight naming the concept and what problem it solves simply (<= 110 chars).
-- Walk through `Step 1 (The Bottleneck):`, `Step 2 (The Simple Mental Model):`, and `Step 3 (The Proof):` in plain, jargon-free English, followed by a clean 4-7 line runnable Python 3.11 snippet (indented 4 spaces, copied into `code_snippet`) and its exact output.
-- Close by inviting readers to practice interactively with @PyMasters at {url}.""",
-    "jargon": """Format: Complex Concept Distillation ("jargon, made simple").
-- Open by naming the complex technical term and translating why it matters in plain everyday words (<= 110 chars).
-- Simplify the mechanism using ONE precise, strictly professional real-world comparison mapped step by step (and note in one clause where the analogy ends).
-- Give the crystal-clear one-sentence plain-English definition and a tiny runnable Python 3.11 snippet (indented 4 spaces) with its real output.
-- Close with the 1-line takeaway rule, tag @PyMasters, and link to {url}.""",
+    "real_world_story": """Format: First-Person Engineering Story (750-1,200 characters — warm narrative prose, ZERO bullet lists, NO code block; set `code_snippet` to `""`).
+- Write like a real practitioner recounting a concrete moment where teams hit this exact problem (e.g., watching latency spike, debugging a silent bug, or seeing a demo break in production).
+- Flow smoothly in 4-5 short, conversational paragraphs—no numbered lists, no bullet points, no section headers.
+- Walk the reader naturally from the symptom -> why it happens under the hood in plain English -> what changed once the right mental model clicked.
+- End with a genuine open question to readers plus a natural mention of @PyMasters ({url}).""",
+
+    "plain_english_explainer": """Format: Context-First Mental Model + Animated Explainer (700-1,150 characters — clear human walkthrough paired with a looping visual, NO code block; set `code_snippet` to `""`).
+- Open by setting clear everyday context (or bridging smoothly from the previous episode in the series) so even a non-engineer immediately sees why this concept matters.
+- Introduce ONE fresh, intuitive everyday analogy specific to THIS topic, map it cleanly to the real technical concept, and highlight the key number or tradeoff from the material.
+- Keep paragraphs short (2-3 lines max) and scannable without robotic headers.
+- Invite readers to try the interactive visual lesson on @PyMasters ({url}).
+- Animation beats: mix `flow`, `compare` (analogy vs real mechanism), `metric`, and `reveal`.""",
+
+    "mentor_qa": """Format: Conversational Mentor Q&A (650-1,050 characters — human dialogue framing, NO code block; set `code_snippet` to `""`).
+- Open with a genuine, realistic question a learner or teammate actually asks (e.g., "Someone asked me this week: '...'").
+- Answer the way a patient, sharp mentor actually talks across a desk—warm, direct, plain English first, naming the technical mechanism only after the intuition is obvious.
+- Close with one crisp rule they can remember tomorrow and a casual P.S. linking to @PyMasters ({url}).""",
+
+    # --- TRACK B: HUMAN TECHNICAL SPOTLIGHTS (PLAIN ENGLISH FIRST + TINY RUNNABLE PYTHON PROOF INSIDE POST) ---
+    "before_after_code": """Format: What You Expect vs. What Actually Happens + Tiny Python Proof (750-1,300 characters — runnable Python MUST appear verbatim inside `post` AND in `code_snippet`).
+- Open with a subtle real-world bug or surprising behavior any Python/AI builder can picture immediately.
+- Explain in 2-3 plain, jargon-free sentences *why* it happens under the hood BEFORE showing code.
+- Show the compact 4-7 line self-contained Python 3.11 snippet right inside `post` (indented 4 spaces, NO triple backticks) and state its exact printed output in one plain sentence.
+- End naturally with what to do instead, tagging @PyMasters and linking to {url}.
+- Animation beats: pair `compare` or `flow` with `code`/`trace` (matching real stdout) and `reveal`.""",
+
+    "myth_buster": """Format: Myth vs. Reality Reframe + Quick Proof (580-980 characters — punchy contrarian hook + tiny Python proof inside `post` AND `code_snippet`).
+- Line 1: Call out a widely believed misconception in plain English ("Most people assume...").
+- Explain simply why that assumption breaks in real systems, then prove the reality with a tiny 3-6 line runnable Python snippet included verbatim in `post` (indented 4 spaces, NO backticks) and its exact output.
+- Close with a sharp 1-sentence mental rule + natural mention of @PyMasters ({url}).""",
+
+    "cheat_sheet": """Format: Scannable Practitioner Field Guide (800-1,300 characters — concise decision guide + tiny runnable Python proof inside `post` AND `code_snippet`).
+- Open with the practical engineering decision teams face (context first, zero jargon).
+- Give 3 short, human-written takeaway lines (using simple `->` or `•` without robotic template titles) covering: how the mechanism works in plain English, where it genuinely shines, and the trap to avoid.
+- Include a compact 4-6 line runnable Python 3.11 proof verbatim in `post` (indented 4 spaces, NO backticks) with its real output.
+- Close naturally with @PyMasters and {url}.""",
+
+    "visual_walkthrough": """Format: Visual-First Animated Concept Loop (480-820 characters — shorter caption that lets the animated visual teach, with compact runnable Python inside `post` AND `code_snippet`).
+- Open with a crisp 1-sentence hook explaining what problem the animation below untangles.
+- In 2 short plain-English paragraphs, tell the reader what to watch for in the animation and include a tiny 3-5 line runnable Python proof verbatim in `post` (indented 4 spaces, NO backticks) with its real output.
+- Close with a brief invitation to explore it interactively with @PyMasters at {url}.
+- Animation beats: rich visual story (`flow` -> `trace`/`code` -> `metric` -> `reveal`).""",
+
+    # --- LEGACY STYLE ALIASES (mapped cleanly to human non-robotic guidelines) ---
+    "business_story": """Format: Real-World Engineering Story in Plain English (750-1,200 characters, NO code block; set `code_snippet` to `""`).
+- Open with a concrete operational situation anyone recognizes, explain the complex mechanism in warm human prose without robotic section headers, and close naturally with @PyMasters ({url}).""",
+    "boardroom_explainer": """Format: 60-Second Executive Plain-English Explainer (650-1,050 characters, NO code block; set `code_snippet` to `""`).
+- Open with a sharp counter-intuitive question, explain the concept in plain conversational English with real numbers from the material, and close naturally with @PyMasters ({url}).""",
+    "executive_playbook": """Format: Old Way vs. Better Way Plain-English Comparison (700-1,150 characters, NO code block; set `code_snippet` to `""`).
+- Contrast the naive approach against how the real mechanism works in clear human prose (no robotic headers), cite concrete impact, and close naturally with @PyMasters ({url}).""",
+    "architecture_tradeoff": """Format: Practical Engineering Tradeoff Brief (700-1,150 characters, NO code block; set `code_snippet` to `""`).
+- Open with a crisp real-world tradeoff, explain how it works, when it wins, and when to skip it in natural human language, and close with @PyMasters ({url}).""",
+    "tech_deep_dive": """Format: Plain-English Deep Dive + Tiny Python Proof (750-1,300 characters; runnable Python 3.11 MUST appear verbatim inside `post` AND `code_snippet`).
+- Open with relatable context, explain the mental model simply BEFORE showing a tiny 4-7 line Python snippet (indented 4 spaces, no backticks) and its exact output, then close naturally with @PyMasters ({url}).""",
+    "myth_vs_benchmark": """Format: Technical Myth vs. Reality + Python Proof (650-1,100 characters; runnable Python 3.11 MUST appear verbatim inside `post` AND `code_snippet`).
+- Name a common misconception in plain words, explain what actually happens, prove it with a tiny indented Python snippet and exact stdout, and close with @PyMasters ({url}).""",
+    "production_code_audit": """Format: Subtle Production Bug Explained Simply + Clean Fix (750-1,250 characters; runnable Python 3.11 MUST appear verbatim inside `post` AND `code_snippet`).
+- Spotlight a real hidden failure mode in plain words, explain why it happens, show the clean 4-7 line indented Python fix with exact output, and close with @PyMasters ({url}).""",
+    "first_principles_breakdown": """Format: First-Principles Plain-English Breakdown + Python Proof (750-1,250 characters; runnable Python 3.11 MUST appear verbatim inside `post` AND `code_snippet`).
+- Build cleanly from the real-world problem to the simple intuition to a tiny indented runnable Python proof with exact output (no robotic 'Step 1 (The Bottleneck):' headers), closing naturally with @PyMasters ({url}).""",
+    "jargon": """Format: Complex Concept Distillation ("jargon, made simple"; 700-1,200 characters; runnable Python 3.11 inside `post` AND `code_snippet`).
+- Open with relatable context, translate the intimidating term using ONE fresh everyday comparison, prove it with a tiny indented Python snippet and real output, and close naturally with @PyMasters ({url}).""",
 }
 
 
-def linkedin_prompt(les, feedback=None, previous=None, style="jargon", sub_style=None):
-    variety = sub_style if sub_style in STYLE_BLUEPRINTS else (style if style in STYLE_BLUEPRINTS else "business_story")
+def linkedin_prompt(les, feedback=None, previous=None, style="plain_english_explainer", sub_style=None):
+    variety = sub_style if sub_style in STYLE_BLUEPRINTS else (style if style in STYLE_BLUEPRINTS else "plain_english_explainer")
     if les.get("is_thematic") or style == "thematic":
         return thematic_prompt(les, feedback, previous)
     if les.get("is_hf_space") or style == "hf_space":
         return _linkedin_hf_space_prompt(les, feedback, previous, variety=variety)
     if les.get("is_daily_trend") or style == "trend":
         return _linkedin_trend_prompt(les, feedback, previous, variety=variety)
-    blueprint = STYLE_BLUEPRINTS.get(variety, STYLE_BLUEPRINTS["business_story"]).format(url=les["url"])
-    return f"""Write a strictly professional, crystal-clear LinkedIn post for the @PyMasters company page that SIMPLIFIES A COMPLEX TOPIC.
-{LINKEDIN_SIMPLIFY_MANDATE}
-Follow this specific format so our hourly feed stays fresh and engaging (plain text; LinkedIn has no markdown; short paragraphs; no emoji walls):
+    blueprint = STYLE_BLUEPRINTS.get(variety, STYLE_BLUEPRINTS["plain_english_explainer"]).format(url=les["url"])
+    series_ctx = _series_context_block(les)
+    return f"""Write a strictly professional, genuinely human-sounding LinkedIn post for the @PyMasters company page that SIMPLIFIES A COMPLEX TOPIC.
+{series_ctx}{LINKEDIN_SIMPLIFY_MANDATE}
+Follow this specific format so the feed feels genuinely varied and human-written (plain text; LinkedIn has no markdown; short scannable paragraphs; no emoji walls):
 {blueprint}
 Hard requirements:
-- Include both @PyMasters and the link {les['url']} (and https://pymasters.net) in the post text.
-- Then exactly three relevant hashtags. Length 850-1300 characters in total.
+- Include both @PyMasters and the lesson link {les['url']} naturally in the post text (do NOT paste a second duplicate `https://pymasters.net` right next to it—the lesson link already points to https://pymasters.net).
+- If `code_snippet` is non-empty, that exact snippet MUST appear inside `post` (indented 4 spaces, no triple backticks)—never write "the snippet below" without including the code!
+- Then exactly three relevant hashtags. Follow the character range specified in the format above (between 420 and 1,350 characters).
 - Any code beat in `animation.beats` must be self-contained runnable Python whose `output` matches real execution.
-- Make the animation visually self-explanatory so a reader scrolling on mute grasps the complex idea in 5 seconds (mix `compare`, `flow`, `metric`, `timeline`, `plot`, `trace`, `code`, `reveal`).
+- Make the visual beats self-explanatory on mute so a scrolling reader grasps the core idea in 5 seconds.
 {_fb(feedback, previous)}
 COMPLEX TOPIC MATERIAL TO SIMPLIFY:
 {material_block(les)}"""
@@ -448,10 +491,10 @@ COMPLEX TOPIC MATERIAL TO SIMPLIFY:
 def _video_rule(kind: str) -> str:
     label = "YouTube Short" if kind == "short" else "YouTube tutorial"
     return (
-        f"This is a {label} whose mission is DEMYSTIFYING GENUINELY COMPLEX AI & SYSTEMS TOPICS so clearly that both engineers and non-technical viewers grasp the mechanism effortlessly: "
+        f"This is a {label} whose mission is DEMYSTIFYING GENUINELY COMPLEX AI & SYSTEMS TOPICS in a warm, natural human voice so both engineers and non-technical viewers grasp the mechanism effortlessly: "
         "1) Score `scores.topic_depth` < 7.0 and add a `blocking_issues` entry if the draft reduces the lesson to a basic programming task, "
         "elementary syntax, or trivial toy arithmetic (e.g., 'add up an invoice', '1 box = 10, 2 boxes = 13', simple list sums). It MUST teach a real, non-trivial architectural/AI/internals mechanism. "
-        "2) Score `scores.simplicity` < 7.5 and add a `blocking_issues` entry if technical terms, acronyms, or dense formulas are dropped without an immediate plain-English mental model. "
+        "2) Score `scores.simplicity` < 7.5 and add a `blocking_issues` entry if it drops readers cold into jargon without everyday context first, OR sounds like a robotic textbook ('Running this snippet prints...', 'Rule of thumb:', raw formulas like 'O(n^2)' spoken aloud). "
         "Every visual must be self-explanatory on mute with `step_badge` and `note` banners, and `cta`/`description` must point to https://pymasters.net."
     )
 
@@ -460,10 +503,12 @@ def _linkedin_rule(draft: dict) -> str:
     variety = draft.get("format_variety") or draft.get("style") or ""
     is_biz = variety in BUSINESS_STYLES
     simplify_rule = (
-        "CRITICAL EDITORIAL MANDATE — SIMPLIFYING COMPLEX TOPICS: Every LinkedIn post on the @PyMasters page must take "
-        "a genuinely complex idea and simplify it into crystal-clear everyday English with a concrete professional mental "
-        "model so any smart reader grasps it effortlessly on the first read. Penalise `scores.simplicity` (below 7.5) and "
-        "add a `blocking_issues` entry if technical jargon, math, or acronyms are left unexplained. "
+        "CRITICAL EDITORIAL MANDATE — SIMPLIFYING COMPLEX TOPICS LIKE A REAL HUMAN: Every LinkedIn post on the @PyMasters page must "
+        "start with clear real-world context (never dropping the reader cold into jargon), take ONE genuinely complex idea, and explain it "
+        "in warm, natural human English so any smart reader grasps it on the first read. Penalise `scores.simplicity` (below 7.5) and "
+        "add a `blocking_issues` entry if: (a) technical jargon/math is dropped without everyday context first, (b) it reads like a stiff "
+        "AI template with robotic section headers ('Why It Sounds Complicated:', 'Step 1 (The Bottleneck):', 'In Plain English:'), or "
+        "(c) it recycles tired stock analogies ('bank ledger', 'airport fast-track lane', 'warehouse shelf'). "
     )
     if is_biz:
         base = simplify_rule + (

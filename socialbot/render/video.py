@@ -50,15 +50,25 @@ def _music_bed(duration):
 
 
 def _mix(voice_wav, out_wav, duration):
-    """Voice + optional quiet music bed (ducked), loudness-normalised for YouTube (-14 LUFS)."""
+    """Warm podcast/studio vocal mastering + optional quiet music bed (ducked), loudness-normalised (-14 LUFS)."""
     bed = _music_bed(duration)
+    vocal_chain = (
+        "highpass=f=75,"
+        "equalizer=f=220:width_type=o:width=1.2:g=1.8,"
+        "equalizer=f=3200:width_type=o:width=1.5:g=1.4,"
+        "acompressor=threshold=-18dB:ratio=2.4:attack=15:release=180"
+    )
     if bed:
-        fc = ("[1:a]volume=0.10,afade=t=in:d=1,afade=t=out:st={:.2f}:d=1.5[m];[0:a][m]amix=inputs=2:duration=first,"
-              "loudnorm=I=-14:TP=-1.5:LRA=11").format(max(0, duration - 1.5))
+        fc = (
+            f"[0:a]{vocal_chain}[v];"
+            "[1:a]volume=0.09,afade=t=in:d=1,afade=t=out:st={:.2f}:d=1.5[m];"
+            "[v][m]amix=inputs=2:duration=first,loudnorm=I=-14:TP=-1.5:LRA=11"
+        ).format(max(0, duration - 1.5))
         cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(voice_wav), "-stream_loop", "-1", "-i", bed,
                "-filter_complex", fc, "-ar", "48000", str(out_wav)]
     else:
-        cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(voice_wav), "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
+        cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(voice_wav),
+               "-af", f"{vocal_chain},loudnorm=I=-14:TP=-1.5:LRA=11",
                "-ar", "48000", str(out_wav)]
     subprocess.run(cmd, check=True)
 
@@ -112,18 +122,30 @@ def render_narrated(segments, out_dir: Path, w, h, captions=True, live_influence
     chosen_avatar: str | None = None
     if live_influencer and F.portrait:
         veo_mp4_path = Path(presenter_mp4) if presenter_mp4 else (out_dir / "presenter_veo.mp4")
-        if not veo_mp4_path.is_file():
-            chosen_avatar = vids_avatar.pick_random_avatar()
-            if "PYTEST_CURRENT_TEST" in os.environ:
-                PO.build_offline_test_presenter_mp4(segments, veo_mp4_path, fps=FPS)
+        try:
+            if not veo_mp4_path.is_file():
+                chosen_avatar = vids_avatar.pick_random_avatar()
+                if "PYTEST_CURRENT_TEST" in os.environ:
+                    PO.build_offline_test_presenter_mp4(segments, veo_mp4_path, fps=FPS)
+                else:
+                    spoken = vids_avatar.spoken_script_for_vids(segments)
+                    meta_v = vids_avatar.generate_vids_avatar_mp4(spoken, veo_mp4_path, avatar_name=chosen_avatar, expected_min_s=18.0)
+                    chosen_avatar = meta_v.get("avatar_name") or chosen_avatar
             else:
-                spoken = vids_avatar.spoken_script_for_vids(segments)
-                meta_v = vids_avatar.generate_vids_avatar_mp4(spoken, veo_mp4_path, avatar_name=chosen_avatar, expected_min_s=18.0)
-                chosen_avatar = meta_v.get("avatar_name") or chosen_avatar
-        else:
-            vids_avatar.verify_broadcast_presenter_mp4(veo_mp4_path, expected_min_s=1.5 if "PYTEST_CURRENT_TEST" in os.environ else 18.0)
-            chosen_avatar = vids_avatar.pick_random_avatar()
+                vids_avatar.verify_broadcast_presenter_mp4(veo_mp4_path, expected_min_s=1.5 if "PYTEST_CURRENT_TEST" in os.environ else 18.0)
+                chosen_avatar = vids_avatar.pick_random_avatar()
+        except Exception as exc:
+            if "PYTEST_CURRENT_TEST" in os.environ:
+                raise
+            import logging
+            logging.getLogger("socialbot.video").warning(
+                "Live presenter unavailable (%s); falling back to expressive human neural voiceover", exc
+            )
+            live_influencer = False
+            veo_mp4_path = None
+            chosen_avatar = None
 
+    if live_influencer and F.portrait and veo_mp4_path is not None:
         raw_voice = PO.extract_presenter_audio_24k(veo_mp4_path, out_dir / "voice_raw.wav")
         timeline, all_words, chapters = PO.align_segments_to_presenter_audio(segments, raw_voice, sr=tts.SR)
         voice = np.concatenate([raw_voice, np.zeros(int(0.45 * tts.SR), dtype=np.float32)])
@@ -262,9 +284,55 @@ def render_loop(anim: dict, out_dir: Path, size=1080, domain_label: str = "", de
     pal = [f.convert("P", palette=1, colors=160) for f in frames_for_gif]
     pal[0].save(gif, save_all=True, append_images=pal[1:], duration=100, loop=0, optimize=True)
     return {
+        "media_mode": "gif",
         "video": str(video),
         "gif": str(gif),
         "duration": round(total, 2),
+        "design_theme": theme_id,
+        "design_layout": layout_id,
+    }
+
+
+def render_static_card(anim: dict, out_dir: Path, domain_label: str = "", design: dict | None = None):
+    """Crisp high-resolution editorial infographic PNG for LinkedIn (bookmarkable, readable at a glance,
+    zero video/GIF bloat). Picks the highest-value visual beat (compare/flow/metric/code/plot/trace)
+    and renders it fully settled with the active Executive Palette & Layout Shell."""
+    from socialbot.render import linkedin_themes as LT
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    chosen = design or LT.pick_linkedin_design()
+    theme_id = chosen["theme_id"]
+    layout_id = chosen["layout_id"]
+    lay = chosen["layout"]
+    w, h = int(lay["w"]), int(lay["h"])
+
+    beats = list(anim.get("beats") or [])
+    priority = ("compare", "flow", "metric", "plot", "code", "trace", "timeline", "reveal")
+    best_beat = None
+    for kind in priority:
+        best_beat = next((b for b in beats if b.get("kind") == kind), None)
+        if best_beat:
+            break
+
+    with T.use_palette(chosen["theme"]["palette"]):
+        F = S.Frame(w, h)
+        F.bg = LT.decorate_canvas_background(F.bg, F, layout_id)
+        if best_beat:
+            b = dict(best_beat)
+            if not b.get("heading") and anim.get("title"):
+                b["heading"] = anim["title"]
+            img = S.draw_frame(F, b, 1.0, 1.0, caption=b.get("caption"), caption_k=1.0)
+            LT.draw_enterprise_header_badge(img, F, domain_label or "PyMasters", 1, 1)
+        else:
+            img = LT.draw_enterprise_cover_card(
+                F.bg, F, anim.get("title", "PyMasters"), domain_label, layout_id, 1.0, 1.0, 1
+            )
+
+    card_path = out_dir / "card.png"
+    img.save(card_path, format="PNG", optimize=True)
+    return {
+        "media_mode": "static_card",
+        "image": str(card_path),
         "design_theme": theme_id,
         "design_layout": layout_id,
     }

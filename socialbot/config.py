@@ -79,9 +79,19 @@ TIMEZONE = "Asia/Kolkata"
 LLM_MODEL = os.getenv("PMSOCIAL_MODEL", "claude-opus-5-5")
 LLM_TIMEOUT_S = 420
 
-# Voice: Kokoro (local). am_michael = clear, warm US male.
+# Voice: Expressive Indian-English Microsoft Neural human voices (edge-tts, $0.00) with Kokoro-82M offline fallback.
 TTS_VOICE = os.getenv("PMSOCIAL_VOICE", "am_michael")
-TTS_SPEED = 1.06
+TTS_SPEED = float(os.getenv("PMSOCIAL_TTS_SPEED", "0.98"))
+EDGE_SHORT_VOICES = tuple(
+    v.strip() for v in os.getenv(
+        "PMSOCIAL_EDGE_SHORT_VOICES",
+        "en-IN-PrabhatNeural,en-IN-NeerjaExpressiveNeural",
+    ).split(",") if v.strip()
+)
+EDGE_LONG_SPEAKERS = (
+    ("Vaathiyaar", os.getenv("PMSOCIAL_EDGE_MENTOR_VOICE", "en-IN-PrabhatNeural")),
+    ("Ananya", os.getenv("PMSOCIAL_EDGE_COHOST_VOICE", "en-IN-NeerjaExpressiveNeural")),
+)
 
 QUALITY_MIN_SCORE = 7.5      # calibrated critic score (8 = strong, accessible piece) + no errors/blockers
 SIMPLICITY_MIN_SCORE = 7.5   # complex topics must be broken down with crystal-clear intuition
@@ -89,20 +99,45 @@ TOPIC_DEPTH_MIN_SCORE = 7.5  # underlying subject must be genuinely complex/subs
 MAX_ATTEMPTS = 4             # write -> critique -> rewrite rounds before a draft is dropped
 NO_REPEAT_DAYS = 120         # same lesson/topic is not reused within this window
 LINKEDIN_BUSINESS_STYLES = (
-    "business_story",             # real-world banking/finance/product story in plain English (no code wall)
-    "boardroom_explainer",        # 60-second executive mental model of an AI/risk concept in simple terms
-    "executive_playbook",         # before-vs-after industry decision matrix & ROI breakdown
-    "architecture_tradeoff",      # enterprise tradeoff brief: when to pick approach A vs B in plain terms
+    "micro_insight",              # punchy 450-750 char human observation (static card or text-only)
+    "real_world_story",           # first-person engineering story in warm prose, no bullet walls (text-only or card)
+    "plain_english_explainer",    # context-first mental model paired with animated explainer GIF
+    "mentor_qa",                  # conversational Q&A answering a real learner question (text-only or card)
 )
 LINKEDIN_TECH_STYLES = (
-    "tech_deep_dive",             # under-the-hood engineering walkthrough with runnable Python 3.11
-    "myth_vs_benchmark",          # technical misconception vs executed Python benchmark
-    "production_code_audit",      # principal-engineer bug/risk audit with verified Python fix
-    "first_principles_breakdown", # 3-step complex-to-simple mental model + concise Python proof
+    "before_after_code",          # concise real Python example inside the post + plain explanation (card or GIF)
+    "myth_buster",                # contrarian myth-vs-reality reframe + tiny runnable proof (static card)
+    "cheat_sheet",                # scannable field guide: when to use, when to skip, real Python proof (static card)
+    "visual_walkthrough",         # short human caption framing the animated visual loop (GIF)
 )
 LINKEDIN_STYLES = LINKEDIN_BUSINESS_STYLES + LINKEDIN_TECH_STYLES
-HF_SPACE_SHARE = 0.10        # occasional spotlight on our live Hugging Face Spaces (explained simply)
-TREND_SHARE = 0.20           # occasional live trend spotlight broken down in simple everyday terms
+# Map each LinkedIn style to its natural media mode ("gif" | "static_card" | "text_only")
+# so the LinkedIn feed looks like a thoughtful human creator rather than 14 identical GIFs/day.
+LINKEDIN_STYLE_MEDIA = {
+    "micro_insight": "text_only",
+    "real_world_story": "text_only",
+    "plain_english_explainer": "gif",
+    "mentor_qa": "static_card",
+    "before_after_code": "static_card",
+    "myth_buster": "static_card",
+    "cheat_sheet": "static_card",
+    "visual_walkthrough": "gif",
+    # Legacy aliases preserved for backward compatibility
+    "business_story": "static_card",
+    "boardroom_explainer": "static_card",
+    "executive_playbook": "static_card",
+    "architecture_tradeoff": "static_card",
+    "tech_deep_dive": "gif",
+    "myth_vs_benchmark": "static_card",
+    "production_code_audit": "static_card",
+    "first_principles_breakdown": "gif",
+    "jargon": "gif",
+    "thematic": "gif",
+    "hf_space": "gif",
+    "trend": "static_card",
+}
+HF_SPACE_SHARE = 0.08        # occasional spotlight on our live Hugging Face Spaces (explained simply)
+TREND_SHARE = 0.15           # occasional live trend spotlight broken down in simple everyday terms
 
 # Human-influencer & Zero-Cost Gemini / NotebookLM Hybrid YouTube pipeline
 def _ops_env_get(key: str, default: str = "") -> str:
@@ -131,10 +166,11 @@ GEMINI_TEXT_MODEL = os.getenv("PMSOCIAL_GEMINI_TEXT_MODEL", "gemini-3.5-flash-li
 GEMINI_SHORT_VOICE = os.getenv("PMSOCIAL_GEMINI_SHORT_VOICE", "Charon")
 GEMINI_LONG_SPEAKERS = (("Vaathiyaar", "Charon"), ("Ananya", "Aoede"))
 
-# Hybrid mode (owner decision, 2026-11-17):
-# - Daily 9:16 Shorts include Live AI Influencer ("Vanakkam nanba and nanbis!")
-# - Weekly 16:9 Long videos use 2-host NotebookLM/Gemini conversational audio WITHOUT an on-screen presenter
-SHORT_LIVE_INFLUENCER = os.getenv("PMSOCIAL_SHORT_INFLUENCER", "1") == "1"
+# Shorts & Longs voice/presenter defaults (owner directive 2026-12-09):
+# - Daily 9:16 Shorts use warm, expressive human-like neural voice narration over crisp animated explainer visuals
+#   (disabling the stiff robotic stock AI avatar by default; opt-in via PMSOCIAL_SHORT_INFLUENCER=1 with automatic fallback).
+# - Weekly 16:9 Long videos use 2-host conversational audio without an on-screen presenter.
+SHORT_LIVE_INFLUENCER = os.getenv("PMSOCIAL_SHORT_INFLUENCER", "0") == "1"
 LONG_LIVE_PRESENTER = os.getenv("PMSOCIAL_LONG_PRESENTER", "0") == "1"
 LONG_CONVERSATIONAL_AUDIO = os.getenv("PMSOCIAL_LONG_CONVERSATIONAL", "1") == "1"
 CDP_URL = os.getenv("PMSOCIAL_CDP_URL", "http://127.0.0.1:9222")

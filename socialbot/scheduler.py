@@ -161,8 +161,11 @@ def assign_slots():
 
 
 def produce_ahead(ahead=AHEAD, kinds=("linkedin", "short", "long")):
-    from socialbot import pipeline
+    from socialbot import llm, pipeline
     assign_slots()   # slot (and pull forward) what is already rendered before counting what is missing
+    if not llm.any_provider_available():
+        log.warning("skipping produce_ahead: all configured LLM providers are currently unavailable or in cooldown")
+        return
     for kind in kinds:
         slots = upcoming_slots(kind)[:ahead]
         have = len([it for it in store.items(kind=kind, limit=200)
@@ -172,8 +175,16 @@ def produce_ahead(ahead=AHEAD, kinds=("linkedin", "short", "long")):
         for _ in range(max(0, need)):
             for attempt in range(3):   # a rejected lesson is skipped; try fresh material
                 item_id = pipeline.produce(kind)
-                if store.get_item(item_id)["status"] == "rendered":
+                item = store.get_item(item_id)
+                if item["status"] == "rendered":
                     break
+                if item["status"] == "failed" and not (item.get("error") or "").startswith("render:"):
+                    log.warning(
+                        "stopping produce_ahead early after LLM outage on #%s (%s): %s",
+                        item_id, kind, item.get("error"),
+                    )
+                    assign_slots()
+                    return
         assign_slots()
 
 

@@ -1,6 +1,7 @@
 """Produce one piece of content end to end: pick lesson -> write -> gate (rewrite up to MAX_ATTEMPTS) -> render."""
 import logging
 import random
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -41,6 +42,65 @@ def linkedin_style(rng=random):
     return rng.choice(fresh or base_pool)
 
 
+_MD_FENCE_RE = re.compile(r"```[a-zA-Z0-9_+-]*\n?")
+_MD_BOLD_RE = re.compile(r"(?<![A-Za-z0-9_)\]])\*\*([^\n*]+?)\*\*(?![A-Za-z0-9_(])")
+_MD_HEADING_RE = re.compile(r"^#{1,6}\s+", re.M)
+
+
+def _strip_markdown_outside_code(post: str) -> str:
+    """Strip markdown formatting from prose lines while preserving Python operators like `**2` in code lines."""
+    post = _MD_FENCE_RE.sub("", post)
+    out_lines = []
+    for ln in post.splitlines():
+        if ln.startswith("    ") or ln.startswith("\t"):
+            out_lines.append(ln)
+        else:
+            ln = _MD_HEADING_RE.sub("", ln)
+            ln = _MD_BOLD_RE.sub(r"\1", ln)
+            out_lines.append(ln)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out_lines)).strip()
+
+
+def _sanitize_linkedin_draft(draft: dict, les: dict) -> dict:
+    """Clean deterministic formatting slips (literal markdown, missing PyMasters link/mention, omitted code snippet,
+    extra hashtags) before hard_checks so strong drafts never burn 4 LLM rewrite rounds on trivial syntax."""
+    post = (draft.get("post") or "").strip()
+    if post:
+        post = _strip_markdown_outside_code(post)
+
+        # If this is a technical post with a runnable code_snippet that the LLM forgot to include inside `post`
+        # (e.g. wrote "The snippet below prints..." with no snippet), splice the indented code in cleanly.
+        code = (draft.get("code_snippet") or "").strip()
+        if code:
+            first_code_line = next((ln.strip() for ln in code.splitlines() if ln.strip()), "")
+            if first_code_line and first_code_line not in post:
+                indented = "\n".join(f"    {ln}" if ln.strip() else "" for ln in code.splitlines())
+                if len(post) + len(indented) + 4 <= 1430:
+                    paras = post.split("\n\n")
+                    if len(paras) >= 2:
+                        paras.insert(-1, indented)
+                        post = "\n\n".join(paras)
+                    else:
+                        post = f"{post}\n\n{indented}"
+
+        need_site = "pymasters.net" not in post
+        need_mention = "pymasters" not in post.lower()
+        if need_site or need_mention:
+            url = les.get("url") or config.SITE
+            suffix = (
+                f"\n\nExplore the interactive walkthrough at {url} with @PyMasters."
+                if need_site and need_mention
+                else (f"\n\nTry the interactive walkthrough at {url}" if need_site else "\n\nFollow @PyMasters for the rest of this series.")
+            )
+            if len(post) + len(suffix) <= 1440:
+                post = post + suffix
+        draft["post"] = post
+    tags = draft.get("hashtags")
+    if isinstance(tags, list) and len(tags) > 3:
+        draft["hashtags"] = tags[:3]
+    return draft
+
+
 def write_until_good(kind, les):
     prompt_fn, schema = WRITERS[kind]
     if kind == "thematic":
@@ -65,6 +125,11 @@ def write_until_good(kind, les):
         if style:
             draft["style"] = style   # the critic judges each format by its own rules
             draft["format_variety"] = variety
+            draft["media_mode"] = config.LINKEDIN_STYLE_MEDIA.get(variety, config.LINKEDIN_STYLE_MEDIA.get(style, "static_card"))
+        if les.get("series"):
+            draft["series"] = les["series"]
+        if kind in ("linkedin", "thematic"):
+            _sanitize_linkedin_draft(draft, les)
         if les.get("domain"):
             draft["domain"] = les["domain"]
             draft["domain_label"] = les.get("domain_label") or sources.DOMAIN_LABELS.get(les["domain"], "")
@@ -117,9 +182,18 @@ def _fmt_ts(s):
 
 
 def render(kind, draft, les, out_dir: Path):
+    ser = draft.get("series") or les.get("series")
     domain_label = draft.get("domain_label") or les.get("domain_label") or sources.DOMAIN_LABELS.get(sources.classify_domain(les), "")
+    header_label = f"{ser['title']} · Part {ser['part_num']}/{ser['total_parts']}" if ser else domain_label
     if kind in ("linkedin", "thematic"):
-        return video.render_loop(draft["animation"], out_dir, domain_label=domain_label)
+        mode = draft.get("media_mode") or (
+            "gif" if kind == "thematic" else config.LINKEDIN_STYLE_MEDIA.get(draft.get("format_variety") or draft.get("style") or "", "gif")
+        )
+        if mode == "text_only":
+            return {"media_mode": "text_only"}
+        if mode == "static_card":
+            return video.render_static_card(draft["animation"], out_dir, domain_label=header_label)
+        return video.render_loop(draft["animation"], out_dir, domain_label=header_label)
     if kind == "short":
         media = video.render_narrated(_segments_short(draft), out_dir, 1080, 1920, captions=True)
     else:

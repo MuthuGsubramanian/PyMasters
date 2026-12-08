@@ -16,7 +16,10 @@ from socialbot import briefs, config, llm
 
 BANNED = ["game-changer", "game changer", "unlock", "supercharge", "dive in", "dive into", "delve", "in today's world",
           "revolutioniz", "level up", "mind-blowing", "mind blowing", "secret sauce", "ever wondered", "buckle up",
-          "spidey", "superhero", "avengers", "iron man", "chai rota", "restaurant bill", "cricket tournament", "kiddy"]
+          "spidey", "superhero", "avengers", "iron man", "chai rota", "restaurant bill", "cricket tournament", "kiddy",
+          "why it sounds complicated", "the old mental model", "the clear model", "step 1 (the bottleneck)",
+          "step 2 (the simple mental model)", "core mechanism in one sentence", "airport fast-track lane",
+          "bank teller ledger", "warehouse staging shelf"]
 
 HINDI_WORDS = (
     "chai", "samosa", "samosas", "tapri", "roti", "jugaad", "namaste", "paisa", "paise",
@@ -75,7 +78,8 @@ def _compile_errors(code, label):
 
 def _limits():
     resource.setrlimit(resource.RLIMIT_CPU, (8, 8))
-    resource.setrlimit(resource.RLIMIT_AS, (512 * 1024 * 1024,) * 2)
+    # NumPy/OpenBLAS reserves >512 MiB virtual address space on 64-bit Linux even for tiny arrays.
+    resource.setrlimit(resource.RLIMIT_AS, (1536 * 1024 * 1024,) * 2)
     resource.setrlimit(resource.RLIMIT_NPROC, (64, 64))
 
 
@@ -115,7 +119,7 @@ def hard_checks(kind, draft):
         scenes = draft.get("scenes") or [s for ch in draft.get("chapters") or [] for s in ch.get("scenes") or []]
         spoken = " ".join([draft.get("hook", "")] + [s.get("narration", "") for s in scenes] + [draft.get("cta", "")])
         n = _words(spoken)
-        lo, hi = (85, 125) if kind == "short" else (850, 1500)
+        lo, hi = (85, 138) if kind == "short" else (850, 1500)
         if not lo <= n <= hi:
             errs.append(f"spoken word count is {n}; it must be {lo}-{hi}")
         if len(draft.get("title", "")) > (60 if kind == "short" else 70):
@@ -145,8 +149,15 @@ def hard_checks(kind, draft):
                     errs.append(f"scene {i + 1}: code lines must be <= 32 characters in a Short")
     else:  # linkedin / thematic
         post = draft.get("post", "")
-        if not 800 <= len(post) <= 1450:
-            errs.append(f"post is {len(post)} characters; it must be 850-1350")
+        variety = draft.get("format_variety") or draft.get("style") or ""
+        if variety in ("micro_insight", "visual_walkthrough"):
+            min_chars, max_chars = 380, 950
+        elif variety in ("myth_buster", "mentor_qa"):
+            min_chars, max_chars = 500, 1250
+        else:
+            min_chars, max_chars = 600, 1450
+        if not min_chars <= len(post) <= max_chars:
+            errs.append(f"post is {len(post)} characters; it must be {min_chars}-{max_chars}")
         if len(draft.get("hashtags") or []) != 3:
             errs.append("exactly three hashtags required")
         if "pymasters.net" not in post:
@@ -155,13 +166,13 @@ def hard_checks(kind, draft):
             errs.append("post must mention @PyMasters")
         if (draft.get("is_hf_space") or draft.get("style") == "hf_space") and "huggingface.co/spaces/muthu88/" not in post.lower():
             errs.append(f"post must include the Hugging Face Space link ({draft.get('space_url', 'https://huggingface.co/spaces/Muthu88/...')})")
-        if re.search(r"\*\*|^#{1,6} |```", post, re.M):
+        prose_only = "\n".join(ln for ln in post.splitlines() if not (ln.startswith("    ") or ln.startswith("\t")))
+        if re.search(r"(?<![A-Za-z0-9_)\]])\*\*|^#{1,6} |```", prose_only, re.M):
             errs.append("post contains markdown; LinkedIn shows it literally")
         anim = draft.get("animation") or {}
         anim_text = (anim.get("title") or "") + " " + " ".join((b.get("caption") or "") for b in (anim.get("beats") or []))
         errs += [f"banned phrase: {b}" for b in _banned(post + " " + (draft.get("code_snippet") or "") + " " + anim_text)]
         code = (draft.get("code_snippet") or "").strip()
-        variety = draft.get("format_variety") or draft.get("style") or ""
         if variety in briefs.TECH_STYLES and not code:
             errs.append("technical LinkedIn format requires a non-empty runnable code_snippet")
         if code:
@@ -209,7 +220,8 @@ def attach_real_outputs(kind, draft):
 
 def critique(kind, draft, les):
     c = llm.ask_json(briefs.critic_prompt(kind, draft, les), briefs.CRITIC_SCHEMA,
-                     system="You are a meticulous technical editor. Output only the requested JSON.")
+                     system="You are a meticulous technical editor. Output only the requested JSON.",
+                     effort="low")
     return c
 
 

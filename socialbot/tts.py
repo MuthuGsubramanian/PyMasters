@@ -1,19 +1,25 @@
 """Speech synthesis for YouTube Shorts & Longs:
-1. Primary ($0.00): Gemini 2.5 Flash TTS (`gemini-2.5-flash-preview-tts`) via `GEMINI_FREE_API_KEY`
-   bound strictly to unbilled GCP project `eternity-os-11012219` (`billingEnabled: false`).
-   - Shorts: 1 batched single-speaker (`Charon`) call per Short ("Vanakkam nanba and nanbis!").
-   - Longs: 1 batched 2-speaker (`Vaathiyaar` + `Ananya`) NotebookLM-style conversational call per chapter.
-2. Automatic Zero-Downtime Fallback ($0.00 local): Kokoro-82M (`am_michael` for Vaathiyaar, `af_heart` for Ananya)."""
+1. Primary ($0.00): Microsoft Neural expressive human voices via `edge-tts` (`en-US-AndrewNeural`,
+   `en-US-GuyNeural`, `en-US-SteffanNeural`, `en-IN-PrabhatNeural`, `en-US-AriaNeural`) — warm,
+   natural human intonation and pacing with zero robotic flat cadence.
+2. Secondary: Gemini 2.5 Flash TTS (`gemini-2.5-flash-preview-tts`) when `GEMINI_FREE_API_KEY` has quota.
+3. Automatic Offline Fallback ($0.00 local): Kokoro-82M (`am_michael` for Vaathiyaar, `af_heart` for Ananya)."""
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
 import os
+import random
 import re
+import subprocess
+import tempfile
+from pathlib import Path
 from typing import Sequence
 
 import numpy as np
 import requests
+import soundfile as sf
 
 from socialbot import config
 
@@ -65,13 +71,29 @@ def parse_dialogue_turns(text: str) -> list[tuple[str, str]]:
 
 
 def speakable(text: str) -> str:
-    """Make code-ish narration pronounceable: `x.append()` -> x dot append, etc."""
+    """Make code/math notation sound like natural human spoken English (zero robotic symbol pronunciation)."""
     t = (text or "").replace("`", "")
+    t = re.sub(r"https?://", "", t)
     t = re.sub(r"\bpymasters\.net\b", "pymasters dot net", t, flags=re.I)
+    # Big-O & math expressions that sound robotic if read literally
+    t = re.sub(r"\bO\s*\(\s*n\s*(?:\^2|²)\s*\)", "quadratic time", t, flags=re.I)
+    t = re.sub(r"\bO\s*\(\s*n\s*log\s*n\s*\)", "N log N time", t, flags=re.I)
+    t = re.sub(r"\bO\s*\(\s*log\s*n\s*\)", "logarithmic time", t, flags=re.I)
+    t = re.sub(r"\bO\s*\(\s*1\s*\)", "constant time", t, flags=re.I)
+    t = re.sub(r"\bO\s*\(\s*n\s*\)", "linear time", t, flags=re.I)
+    t = re.sub(r"\bKV[- ]?[Cc]ache\b", "K V cache", t)
+    t = re.sub(r"\b10-K\b", "ten-K", t)
+    t = t.replace("±", "plus or minus ")
+    t = re.sub(r"(\d)\s*[×xX]\b", r"\1 times", t)
+    t = t.replace("→", " to ").replace("->", " to ").replace("↔", " and ")
+    t = t.replace(">=", " at least ").replace("<=", " at most ")
+    t = t.replace("==", " equals ").replace("!=", " not equal to ")
     t = re.sub(r"(\d)\.(\d)", r"\1 point \2", t)
     t = re.sub(r"([A-Za-z_)\]])\.([A-Za-z_])", r"\1 dot \2", t)
-    t = t.replace("()", "").replace("__", " dunder ")
-    t = t.replace("->", " returns ").replace("==", " equals ").replace("!=", " not equal to ")
+    t = re.sub(r"__([A-Za-z0-9_]+)__", r" \1 ", t)
+    t = t.replace("()", "").replace("__", " ")
+    # Normalize unicode dashes/spaces to clean natural pauses
+    t = t.replace("\u2014", " — ").replace("\u2013", " - ").replace("\u2011", "-").replace("\u202f", " ")
     return re.sub(r"\s+", " ", t).strip()
 
 
@@ -217,11 +239,98 @@ def synth_conversational_kokoro(text: str, speed: float = config.TTS_SPEED):
     return full.astype(np.float32), all_words
 
 
+def _synth_edge_clip(text: str, voice: str, rate: str = "+0%", timeout: int = 30) -> np.ndarray | None:
+    """Synthesize one natural human-sounding clip via Microsoft Neural (`edge-tts`) and decode to float32 @24k."""
+    spoken = speakable(strip_speaker_labels(text))
+    if not spoken:
+        return None
+    try:
+        import edge_tts
+    except ImportError:
+        return None
+
+    async def _fetch() -> bytes:
+        comm = edge_tts.Communicate(spoken, voice=voice, rate=rate)
+        buf = bytearray()
+        async for chunk in comm.stream():
+            if chunk.get("type") == "audio":
+                buf.extend(chunk["data"])
+        return bytes(buf)
+
+    try:
+        mp3_bytes = asyncio.run(asyncio.wait_for(_fetch(), timeout=timeout))
+        if len(mp3_bytes) < 400:
+            return None
+        with tempfile.TemporaryDirectory() as td:
+            mp3_p = Path(td) / "clip.mp3"
+            wav_p = Path(td) / "clip.wav"
+            mp3_p.write_bytes(mp3_bytes)
+            subprocess.run(
+                ["ffmpeg", "-y", "-loglevel", "error", "-i", str(mp3_p), "-ac", "1", "-ar", str(SR), str(wav_p)],
+                check=True,
+                timeout=30,
+            )
+            audio, _ = sf.read(wav_p, dtype="float32")
+            arr = np.asarray(audio, dtype=np.float32)
+            # Trim excess leading/trailing digital silence so transitions feel crisp and human
+            nz = np.where(np.abs(arr) > 0.008)[0]
+            if len(nz) > 0:
+                pad = int(0.06 * SR)
+                arr = arr[max(0, int(nz[0]) - pad) : min(len(arr), int(nz[-1]) + pad)]
+            return arr if len(arr) > 800 else None
+    except Exception as exc:
+        log.warning("Edge neural TTS (%s) failed: %s", voice, exc)
+        return None
+
+
+def _synth_segments_edge(segments_texts: Sequence[str], conversational: bool = False) -> list[tuple[np.ndarray, list[tuple[str, float, float]]]] | None:
+    """Synthesize every segment with warm Microsoft Neural human voices (0ms drift per segment)."""
+    if "PYTEST_CURRENT_TEST" in os.environ:
+        return None
+    if conversational:
+        speaker_voices = dict(getattr(config, "EDGE_LONG_SPEAKERS", (("Vaathiyaar", "en-IN-PrabhatNeural"), ("Ananya", "en-IN-NeerjaExpressiveNeural"))))
+        pause = np.zeros(int(0.20 * SR), dtype=np.float32)
+        results = []
+        for txt in segments_texts:
+            turns = parse_dialogue_turns(txt)
+            parts, all_words, offset = [], [], 0.0
+            for idx, (who, line) in enumerate(turns):
+                v = speaker_voices.get(who, "en-IN-PrabhatNeural")
+                clip = _synth_edge_clip(line, voice=v, rate="+2%")
+                if clip is None:
+                    return None
+                w = _estimate_word_timestamps(line, len(clip) / SR)
+                all_words += [(wd, round(s + offset, 3), round(e + offset, 3)) for wd, s, e in w]
+                parts.append(clip)
+                offset += len(clip) / SR
+                if idx < len(turns) - 1:
+                    parts.append(pause)
+                    offset += len(pause) / SR
+            audio = np.concatenate(parts) if parts else np.zeros(1, dtype=np.float32)
+            results.append((audio.astype(np.float32), all_words))
+        return results
+
+    voices = list(getattr(config, "EDGE_SHORT_VOICES", ("en-IN-PrabhatNeural", "en-IN-NeerjaExpressiveNeural")))
+    chosen_voice = random.choice(voices) if voices else "en-IN-PrabhatNeural"
+    results = []
+    for txt in segments_texts:
+        clip = _synth_edge_clip(txt, voice=chosen_voice, rate="+5%")
+        if clip is None:
+            return None
+        results.append((clip, _estimate_word_timestamps(txt, len(clip) / SR)))
+    log.info("Synthesized %d segments with human neural voice %s", len(results), chosen_voice)
+    return results
+
+
 def synth_segments_hybrid(segments_texts: Sequence[str], conversational: bool = False) -> list[tuple[np.ndarray, list[tuple[str, float, float]]]]:
-    """Synthesize a list of scene narrations in 1 batched `$0.00` Gemini 2.5 Flash TTS call (or chapter batch),
-    returning `[(audio_f32, words), ...]` per scene with automatic Kokoro-82M fallback."""
+    """Synthesize scene narrations using warm expressive Microsoft Neural voices (`edge-tts`, $0.00),
+    falling back to Gemini TTS (when funded) and local Kokoro-82M."""
     if not segments_texts:
         return []
+
+    edge_res = _synth_segments_edge(segments_texts, conversational=conversational)
+    if edge_res is not None:
+        return edge_res
 
     if conversational:
         formatted_blocks = []
@@ -237,7 +346,7 @@ def synth_segments_hybrid(segments_texts: Sequence[str], conversational: bool = 
     else:
         cleaned_blocks = [speakable(strip_speaker_labels(t)) for t in segments_texts]
         prompt = (
-            "Speak warmly, clearly, and enthusiastically like a friendly live tech creator explaining a concept in plain everyday English. "
+            "Speak warmly, clearly, and naturally like a friendly human mentor explaining an interesting idea over coffee. "
             "Leave a clear natural breath pause between paragraphs:\n\n"
             + "\n\n".join(cleaned_blocks)
         )

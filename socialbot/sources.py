@@ -515,6 +515,210 @@ def _lesson_weight(kind: str, les: dict) -> float:
     return w
 
 
+# Structured Progressive Learning Series (owner directive 2026-12-09):
+# Instead of posting random disconnected topics every hour, guide subscribers step by step through
+# cohesive mini-series where every episode builds naturally on the previous one.
+LEARNING_SERIES: list[dict] = [
+    {
+        "id": "how_ai_works",
+        "title": "How Modern AI Actually Works",
+        "domain": "ai",
+        "goal": "Understand how LLMs read meaning, pay attention across sentences, and produce reliable structured outputs—without drowning in math.",
+        "lessons": [
+            "lesson:ai_fundamentals/embeddings_similarity",
+            "lesson:transformers_scratch/self_attention",
+            "lesson:ai_engineering/bert_base_uncased",
+            "lesson:ai_fundamentals/prompt_engineering_advanced",
+            "lesson:ai_fundamentals/structured_output",
+            "lesson:ai_engineering/batched_contextual_reinforcement",
+        ],
+    },
+    {
+        "id": "production_rag",
+        "title": "Production RAG & Search Without the Hype",
+        "domain": "ai",
+        "goal": "Go from basic keyword search to semantic embeddings, hybrid retrieval, and self-checking Agentic RAG step by step.",
+        "lessons": [
+            "lesson:ai_engineering/all_minilm_l6_v2_local_semantic_search",
+            "lesson:ai_engineering/all_minilm_l6_v2_rag_pipeline",
+            "lesson:ai_engineering/all_mpnet_base_v2_premium_rag_embedding_pipeline",
+            "lesson:ai_engineering/bge_m3_multi_vector_retrieval",
+            "lesson:ai_agents/agentic_rag",
+        ],
+    },
+    {
+        "id": "ai_agents_from_scratch",
+        "title": "AI Agents From Scratch",
+        "domain": "ai",
+        "goal": "Demystify how AI agents actually call tools, keep memory, handle retries safely, and stay inside budgets.",
+        "lessons": [
+            "lesson:ai_agents/agent_fundamentals",
+            "lesson:ai_agents/agent_tool_loop_from_scratch",
+            "lesson:ai_agents/mcp_protocol",
+            "lesson:ai_agents/agent_memory_short_and_long",
+            "lesson:ai_agents/tool_retry_backoff_idempotency",
+            "lesson:ai_agents/agent_budget_guardrails",
+        ],
+    },
+    {
+        "id": "python_under_the_hood",
+        "title": "Python Under the Hood",
+        "domain": "python",
+        "goal": "Build a rock-solid mental model of how Python stores objects, shares references, cleans memory, and runs decorators & descriptors.",
+        "lessons": [
+            "lesson:python_internals/how_python_objects_work",
+            "lesson:python_internals/mutability_and_aliasing",
+            "lesson:python_internals/interning_and_caching",
+            "lesson:python_internals/names_scopes_closures",
+            "lesson:python_internals/reference_counting_gc",
+            "lesson:python_internals/descriptors",
+        ],
+    },
+    {
+        "id": "async_python_clearly",
+        "title": "Async Python Without the Confusion",
+        "domain": "python",
+        "goal": "Finally make sense of event loops, await, gathering tasks, avoiding frozen servers, and safe rate limits.",
+        "lessons": [
+            "lesson:async_concurrency/event_loop_and_coroutines",
+            "lesson:async_concurrency/awaiting_and_gather",
+            "lesson:async_concurrency/to_thread_blocking_calls",
+            "lesson:async_concurrency/bounded_concurrency_semaphore",
+            "lesson:async_concurrency/structured_concurrency",
+        ],
+    },
+    {
+        "id": "data_ml_essentials",
+        "title": "Data & Machine Learning That Actually Ships",
+        "domain": "machine_learning",
+        "goal": "Master the core data and ML building blocks—vectorized arrays, broadcasting, grouping, clean dates, and real pipelines.",
+        "lessons": [
+            "lesson:ai_ml_foundations/numpy_arrays",
+            "lesson:ai_ml_foundations/numpy_broadcasting",
+            "lesson:ai_ml_foundations/pandas_grouping",
+            "lesson:working_with_data/working_with_dates",
+            "lesson:ai_ml_foundations/sklearn_classification",
+            "lesson:working_with_data/building_a_data_pipeline",
+        ],
+    },
+    {
+        "id": "algorithms_in_real_apps",
+        "title": "Algorithms Powering Everyday Software",
+        "domain": "algorithms",
+        "goal": "See how hash tables, heaps, binary search, TimSort, and sliding windows make real apps feel instant.",
+        "lessons": [
+            "lesson:dsa/hash_tables",
+            "lesson:dsa/heaps",
+            "lesson:dsa/searching",
+            "lesson:dsa/sorting_advanced",
+            "lesson:dsa/coding_interview_patterns",
+        ],
+    },
+    {
+        "id": "neural_nets_clearly",
+        "title": "Neural Networks Explained Simply",
+        "domain": "deep_learning",
+        "goal": "Understand how neural networks make predictions, measure mistakes, learn via backpropagation, and use attention—in plain everyday terms.",
+        "lessons": [
+            "lesson:deep_learning_complete/dl_forward_pass",
+            "lesson:deep_learning_complete/dl_activation_functions",
+            "lesson:deep_learning/bp_loss_functions",
+            "lesson:deep_learning_complete/dl_backpropagation",
+            "lesson:deep_learning/bp_gradient_descent",
+            "lesson:deep_learning_complete/dl_attention_mechanism",
+        ],
+    },
+    {
+        "id": "ml_models_clearly",
+        "title": "Machine Learning Models Without the Black Box",
+        "domain": "machine_learning",
+        "goal": "Build clear intuition for regression, decision trees, nearest neighbors, clustering, and feature engineering.",
+        "lessons": [
+            "lesson:machine_learning/linear_regression",
+            "lesson:machine_learning/logistic_regression",
+            "lesson:machine_learning/decision_trees",
+            "lesson:machine_learning/knn",
+            "lesson:machine_learning/clustering_kmeans",
+            "lesson:machine_learning/feature_engineering",
+        ],
+    },
+    {
+        "id": "production_python_craft",
+        "title": "Production Python: Performance & Debugging",
+        "domain": "python",
+        "goal": "Learn how experienced engineers profile bottlenecks, avoid wasted work, isolate nasty bugs fast, and write defensive code.",
+        "lessons": [
+            "lesson:performance_optimization/measure_dont_guess",
+            "lesson:performance_optimization/avoid_repeated_work",
+            "lesson:performance_optimization/complexity_that_matters",
+            "lesson:debugging_mastery/narrow_it_down",
+            "lesson:debugging_mastery/defensive_programming",
+        ],
+    },
+]
+
+
+def _enrich_with_series(les: dict, series: dict, idx: int, by_key: dict) -> dict:
+    item = dict(les)
+    keys = [k for k in series["lessons"] if k in by_key]
+    total = len(keys)
+    prev_title = by_key[keys[idx - 1]]["title"] if idx > 0 else ""
+    next_title = by_key[keys[idx + 1]]["title"] if idx + 1 < total else ""
+    item["series"] = {
+        "id": series["id"],
+        "title": series["title"],
+        "goal": series["goal"],
+        "part_num": idx + 1,
+        "total_parts": total,
+        "prev_topic": prev_title,
+        "next_topic": next_title,
+    }
+    return item
+
+
+def _pick_from_learning_series(kind: str, n: int, by_key: dict, used: set, already_picked: set) -> list[dict]:
+    """Advance sequentially through the active LEARNING_SERIES for `kind` so subscribers follow a clear
+    progressive narrative (Part 1 -> Part 2 -> ... -> Part N) before moving to the next series."""
+    recent_items = [
+        it for it in store.items(kind=kind, limit=60)
+        if it.get("status") not in ("rejected", "failed")
+    ]
+    # Find which series the most recent non-failed item belonged to so we finish it before rotating.
+    key_to_series_idx: dict[str, int] = {}
+    for s_idx, ser in enumerate(LEARNING_SERIES):
+        for lk in ser["lessons"]:
+            key_to_series_idx[lk] = s_idx
+
+    start_series_idx = 0
+    for it in recent_items:
+        s_id = ((it.get("draft") or {}).get("series") or {}).get("id")
+        if s_id:
+            match = next((i for i, s in enumerate(LEARNING_SERIES) if s["id"] == s_id), None)
+            if match is not None:
+                start_series_idx = match
+                break
+        lk = it.get("source_key") or ""
+        if lk in key_to_series_idx:
+            start_series_idx = key_to_series_idx[lk]
+            break
+
+    ordered_series = LEARNING_SERIES[start_series_idx:] + LEARNING_SERIES[:start_series_idx]
+    chosen: list[dict] = []
+    for ser in ordered_series:
+        valid_keys = [k for k in ser["lessons"] if k in by_key]
+        if not valid_keys:
+            continue
+        # Start after the furthest episode of THIS series already posted recently (keeps strict forward order)
+        for idx, lk in enumerate(valid_keys):
+            if (lk, kind) in used or lk in already_picked:
+                continue
+            chosen.append(_enrich_with_series(by_key[lk], ser, idx, by_key))
+            already_picked.add(lk)
+            if len(chosen) >= n:
+                return chosen
+    return chosen
+
+
 def recent_domains(kind: str, all_by_key: dict, limit: int = 5) -> list[str]:
     """Return most recent distinct content domains used by `kind` so consecutive items always rotate across pillars."""
     out: list[str] = []
@@ -537,8 +741,9 @@ def recent_domains(kind: str, all_by_key: dict, limit: int = 5) -> list[str]:
 
 
 def pick(kind: str, n: int = 1, seed=None) -> list:
-    """Non-repeating 8-domain weighted picker across Python, AI, Data Science, Machine Learning,
-    Deep Learning, Algorithms, Data Structures, and FinTech."""
+    """Curriculum-first progressive picker for LinkedIn & Shorts (finishes coherent multi-part series
+    instead of jumping randomly across unrelated subjects), falling back to weighted domain coverage
+    when all curated series episodes are within their cooldown window."""
     rng = random.Random(seed) if seed is not None else random.Random()
     if kind == "thematic":
         from socialbot import trends
@@ -554,15 +759,32 @@ def pick(kind: str, n: int = 1, seed=None) -> list:
 
     repeat_days = getattr(config, "LINKEDIN_NO_REPEAT_DAYS", 18) if kind == "linkedin" else config.NO_REPEAT_DAYS
     recent_limit = 35 if kind == "linkedin" else 60
+    used = store.recently_used_sources(days=repeat_days)
+
+    chosen: list[dict] = []
+    already_picked: set[str] = set()
+
+    # Primary path: follow our structured multi-part LEARNING_SERIES sequentially for clear learner progression
+    if kind in ("linkedin", "short"):
+        series_picks = _pick_from_learning_series(kind, n, by_key, used, already_picked)
+        chosen.extend(series_picks)
+        if len(chosen) < n and kind == "linkedin":
+            # Keep LinkedIn in cohesive learning-series mode using a 7-day cooldown before ever falling back to ungrouped lessons
+            used_7d = store.recently_used_sources(days=7)
+            chosen.extend(_pick_from_learning_series(kind, n - len(chosen), by_key, used_7d, already_picked))
+        if len(chosen) >= n:
+            return chosen[:n]
 
     def _build_pool(days_window: int, check_title_overlap: bool, exclude_basic: bool = True) -> list:
-        used = store.recently_used_sources(days=days_window)
+        used_win = store.recently_used_sources(days=days_window)
         recent = [_tokens(t) for t in store.recent_topics(limit=recent_limit)] if check_title_overlap else []
         out = []
         for les in all_lessons:
+            if les["key"] in already_picked:
+                continue
             if exclude_basic and _is_basic_intro_lesson(les):
                 continue
-            if (les["key"], kind) in used:
+            if (les["key"], kind) in used_win:
                 continue
             if recent:
                 tk = _tokens(les["title"] + " " + les["topic"])
@@ -571,20 +793,20 @@ def pick(kind: str, n: int = 1, seed=None) -> list:
             out.append((_lesson_weight(kind, les), les))
         return out
 
+    need = n - len(chosen)
     pool = _build_pool(repeat_days, check_title_overlap=True, exclude_basic=True)
-    if len(pool) < n:
+    if len(pool) < need:
         pool = _build_pool(repeat_days, check_title_overlap=True, exclude_basic=False)
-    if len(pool) < n and kind == "linkedin":
+    if len(pool) < need and kind == "linkedin":
         for fallback_days, overlap in ((7, True), (2, False), (0, False)):
             pool = _build_pool(fallback_days, check_title_overlap=overlap, exclude_basic=True) or _build_pool(
                 fallback_days, check_title_overlap=overlap, exclude_basic=False
             )
-            if len(pool) >= n:
+            if len(pool) >= need:
                 break
 
     domains_order = list(getattr(config, "CONTENT_DOMAINS", tuple(DOMAIN_LABELS)))
     avoid_domains = set(recent_domains(kind, by_key, limit=min(5, max(1, len(domains_order) - 2))))
-    chosen = []
     while pool and len(chosen) < n:
         avail_domains = {les.get("domain") for _, les in pool if les.get("domain") in domains_order}
         fresh_domains = [d for d in domains_order if d in avail_domains and d not in avoid_domains]

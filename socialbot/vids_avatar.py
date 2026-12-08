@@ -55,19 +55,18 @@ def pick_random_avatar(rng=None) -> str:
 
 
 def spoken_script_for_vids(segments: list[dict]) -> str:
-    """Format Short segments into natural spoken text for Google Vids Veo lip-sync."""
+    """Format Short segments into clean, natural human-pronounceable spoken prose (zero raw symbols)."""
+    from socialbot import tts
+
     cleaned = []
     for seg in segments:
-        txt = (seg.get("narration") or "").strip()
+        txt = tts.speakable(tts.strip_speaker_labels(seg.get("narration") or ""))
         if not txt:
             continue
-        txt = re.sub(r"https?://", "", txt)
-        txt = re.sub(r"\bpymasters\.net\b", "pymasters dot net", txt, flags=re.I)
-        txt = re.sub(r"\s+", " ", txt).strip()
         if txt[-1] not in ".!?":
             txt += "."
         cleaned.append(txt)
-    return " ".join(cleaned)
+    return "\n\n".join(cleaned)
 
 
 def verify_broadcast_presenter_mp4(mp4_path: Path, expected_min_s: float = 6.0) -> dict:
