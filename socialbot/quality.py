@@ -243,7 +243,12 @@ def verdict(kind, draft, les):
         )
     topic_depth = (c.get("scores") or {}).get("topic_depth")
     min_depth = getattr(config, "TOPIC_DEPTH_MIN_SCORE", 7.5)
-    if kind in ("short", "long", "linkedin") and topic_depth is not None and float(topic_depth) < min_depth:
+    if (
+        not les.get("is_foundational")
+        and kind in ("short", "long", "linkedin")
+        and topic_depth is not None
+        and float(topic_depth) < min_depth
+    ):
         problems.append(
             f"blocking: topic_depth {topic_depth} < {min_depth} — draft teaches a basic task or trivial toy example "
             "instead of demystifying the genuinely complex engineering/AI mechanism in the lesson"

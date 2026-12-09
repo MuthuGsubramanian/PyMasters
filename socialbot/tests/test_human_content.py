@@ -24,14 +24,32 @@ class _MemStore:
 def test_sources_pick_advances_sequentially_through_learning_series(monkeypatch):
     mem = _MemStore()
     monkeypatch.setattr(sources, "store", mem)
-    picks = sources.pick("linkedin", n=3)
-    assert len(picks) == 3
-    # All 3 consecutive picks belong to the same cohesive series in strict Part 1 -> Part 2 -> Part 3 order
-    s0, s1, s2 = picks[0]["series"], picks[1]["series"], picks[2]["series"]
-    assert s0["id"] == s1["id"] == s2["id"]
-    assert (s0["part_num"], s1["part_num"], s2["part_num"]) == (1, 2, 3)
+    picks = sources.pick("linkedin", n=4)
+    assert len(picks) == 4
+    # Starts from first-principles layman AI basics: What is a Model -> Model vs LLM -> Open vs Closed -> Tokenization
+    assert [p["key"] for p in picks] == [
+        "foundation:what_is_an_ai_model",
+        "foundation:model_vs_llm",
+        "foundation:open_vs_closed_models",
+        "foundation:tokenization_for_kids",
+    ]
+    s0, s1, s2, s3 = (p["series"] for p in picks)
+    assert s0["id"] == s1["id"] == s2["id"] == s3["id"] == "ai_from_zero"
+    assert (s0["part_num"], s1["part_num"], s2["part_num"], s3["part_num"]) == (1, 2, 3, 4)
     assert s1["prev_topic"] == picks[0]["title"]
     assert s2["prev_topic"] == picks[1]["title"]
+
+
+def test_all_foundational_topics_have_runnable_python_code():
+    cands = sources.foundational_candidates()
+    assert len(cands) == 28
+    for c in cands:
+        assert c["is_foundational"] is True
+        assert c["code_blocks"], f"missing code block in {c['key']}"
+        for code in c["code_blocks"]:
+            ok, out, err = quality.run_snippet(code)
+            assert ok, f"{c['key']} failed: {err}"
+            assert out.strip()
 
 
 def test_quality_rejects_robotic_ai_boilerplate_headers_and_stock_cliches():
@@ -157,3 +175,27 @@ def test_linkedin_styles_cover_all_three_media_modes_and_short_default_is_human_
     # All default YouTube Short & Long neural voices use Indian English (en-IN) accent
     assert all(v.startswith("en-IN-") for v in config.EDGE_SHORT_VOICES)
     assert all(v.startswith("en-IN-") for _, v in config.EDGE_LONG_SPEAKERS)
+
+
+def test_linkedin_tags_muthu_subramanian_and_supports_member_auto_like(monkeypatch, tmp_path):
+    txt = linkedin.little_text("Simple AI insight on @PyMasters https://pymasters.net", ["#AI", "#Python", "#Learning"])
+    assert "@[PyMasters](urn:li:organization:113061910)" in txt
+    assert "@[Muthu Subramanian](urn:li:person:GaJJdjkj-1)" in txt
+
+    # When Muthu Subramanian is already mentioned in text, it converts in-place without duplicating
+    txt2 = linkedin.little_text("Shared with @Muthu Subramanian and @PyMasters https://pymasters.net", ["#AI"])
+    assert txt2.count("urn:li:person:GaJJdjkj-1") == 1
+
+    # Member auto-like sends POST /rest/reactions with reactionType=LIKE when member token exists
+    fake_tok = tmp_path / "linkedin_member_token.json"
+    fake_tok.write_text('{"access_token":"tok","expires_at":9999999999,"person_urn":"urn:li:person:GaJJdjkj-1"}')
+    monkeypatch.setitem(linkedin.PROFILES["member"], "token", fake_tok)
+
+    seen = []
+    class FakeResp:
+        status_code = 201
+        text = ""
+    monkeypatch.setattr(linkedin.requests, "post", lambda url, headers=None, json=None, timeout=30: seen.append((url, json)) or FakeResp())
+    assert linkedin.like_as_member("urn:li:share:12345") is True
+    assert seen and seen[0][0].endswith("/reactions")
+    assert seen[0][1] == {"actor": "urn:li:person:GaJJdjkj-1", "object": "urn:li:share:12345", "reactionType": "LIKE"}

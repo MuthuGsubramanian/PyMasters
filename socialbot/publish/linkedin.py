@@ -84,8 +84,8 @@ def _token(profile=None):
     return tok["access_token"]
 
 
-def _h(extra=None):
-    h = {"Authorization": f"Bearer {_token()}", "LinkedIn-Version": _api_version(), "X-Restli-Protocol-Version": "2.0.0",
+def _h(extra=None, profile=None):
+    h = {"Authorization": f"Bearer {_token(profile)}", "LinkedIn-Version": _api_version(), "X-Restli-Protocol-Version": "2.0.0",
          "Content-Type": "application/json"}
     h.update(extra or {})
     return h
@@ -99,10 +99,10 @@ _PLAIN_MAP = str.maketrans({
 })
 
 
-def little_text(post: str, hashtags) -> str:
+def little_text(post: str, hashtags, include_owner_tag: bool | None = None) -> str:
     """Posts API 'commentary' uses LinkedIn's little-text format: reserved characters must be escaped, every post must
     be plain English, link to https://pymasters.net, tag the PyMasters company page (@[PyMasters](urn:li:organization:...)),
-    and render hashtags as {hashtag|\\#|Tag}."""
+    tag the founder/owner (@[Muthu Subramanian](urn:li:person:...)) when configured, and render hashtags as {hashtag|\\#|Tag}."""
     raw = (post or "").translate(_PLAIN_MAP).rstrip()
     # Strip trailing hashtag-only lines from body when `hashtags` are supplied separately so tags never render twice.
     if hashtags:
@@ -121,6 +121,21 @@ def little_text(post: str, hashtags) -> str:
         body = f"{head}{mention}{tail}"
     else:
         body = f"{body}\n\n{mention}"
+
+    tag_owner = config.LINKEDIN_TAG_OWNER if include_owner_tag is None else bool(include_owner_tag)
+    owner_mention = getattr(config, "LINKEDIN_OWNER_MENTION", "")
+    owner_name = getattr(config, "LINKEDIN_OWNER_NAME", "Muthu Subramanian")
+    if tag_owner and owner_mention and owner_mention not in body:
+        escaped_at_owner = r"\@" + _RESERVED.sub(r"\\\1", owner_name)
+        escaped_owner = _RESERVED.sub(r"\\\1", owner_name)
+        if escaped_at_owner in body:
+            body = body.replace(escaped_at_owner, owner_mention)
+        elif escaped_owner in body:
+            head, sep, tail = body.rpartition(escaped_owner)
+            body = f"{head}{owner_mention}{tail}"
+        else:
+            body = f"{body}\n\n{owner_mention}"
+
     tags = " ".join("{hashtag|\\#|" + re.sub(r"\W", "", t.lstrip("#")) + "}" for t in hashtags)
     return f"{body}\n\n{tags}" if tags else body
 
@@ -187,32 +202,75 @@ def _post(commentary: str, media_urn: str | None, title: str = "") -> str:
     return r.headers.get("x-restli-id") or r.headers.get("x-linkedin-id", "")
 
 
+def _post_with_mention_fallback(commentary: str, media_urn: str | None, title: str, fallback_commentary: str | None) -> str:
+    try:
+        return _post(commentary, media_urn, title)
+    except LinkedInError as exc:
+        if fallback_commentary and fallback_commentary != commentary and any(c in str(exc) for c in ("post 400", "post 422")):
+            log.warning("LinkedIn rejected commentary with person mention (%s); retrying cleanly without person mention", exc)
+            return _post(fallback_commentary, media_urn, title)
+        raise
+
+
+def like_as_member(post_urn: str) -> bool:
+    """Like a published post as the authorized personal LinkedIn member (Muthu Subramanian) via /rest/reactions.
+    Requires `linkedin_member_token.json` (`python -m socialbot auth linkedin`). Never raises on failure."""
+    if not post_urn or not PROFILES["member"]["token"].exists():
+        return False
+    try:
+        actor = author_urn("member")
+        r = requests.post(
+            f"{API}/reactions",
+            headers=_h(profile="member"),
+            json={"actor": actor, "object": post_urn, "reactionType": "LIKE"},
+            timeout=30,
+        )
+        if r.status_code in (200, 201, 409):
+            log.info("auto-liked %s as %s", post_urn, actor)
+            return True
+        log.warning("member auto-like failed for %s (%s): %s", post_urn, r.status_code, r.text[:200])
+    except Exception as exc:
+        log.warning("member auto-like skipped for %s: %s", post_urn, exc)
+    return False
+
+
 def publish(item: dict) -> dict:
     d, media = item["draft"], item.get("media") or {}
     text = little_text(d["post"], d.get("hashtags") or [])
+    fallback_text = little_text(d["post"], d.get("hashtags") or [], include_owner_tag=False)
     title = (d.get("animation") or {}).get("title") or item["topic"]
     mode = media.get("media_mode") or d.get("media_mode") or "gif"
+
+    def _finish(post_urn: str, media_kind: str) -> dict:
+        liked = False
+        if getattr(config, "LINKEDIN_AUTO_LIKE_AS_OWNER", True):
+            liked = like_as_member(post_urn)
+        return {
+            "id": post_urn,
+            "url": f"https://www.linkedin.com/feed/update/{post_urn}/",
+            "media": media_kind,
+            "as": active_profile(),
+            "owner_tagged": bool(getattr(config, "LINKEDIN_TAG_OWNER", True) and getattr(config, "LINKEDIN_OWNER_MENTION", "")),
+            "owner_liked": liked,
+        }
 
     # Format variance (owner directive 2026-12-09): mix pure human text posts, crisp static infographic cards,
     # and animated explainer GIFs (never videos on LinkedIn — videos/Shorts stay on YouTube).
     if mode == "text_only":
-        post_urn = _post(text, None, title)
-        return {"id": post_urn, "url": f"https://www.linkedin.com/feed/update/{post_urn}/", "media": "text_only",
-                "as": active_profile()}
+        post_urn = _post_with_mention_fallback(text, None, title, fallback_text)
+        return _finish(post_urn, "text_only")
     if mode == "static_card":
         img_path = media.get("image")
         if not img_path:
             raise LinkedInError("LinkedIn static_card post missing rendered PNG image")
         urn = _upload_image(img_path)
-        post_urn = _post(text, urn, title)
-        return {"id": post_urn, "url": f"https://www.linkedin.com/feed/update/{post_urn}/", "media": "image",
-                "as": active_profile()}
+        post_urn = _post_with_mention_fallback(text, urn, title, fallback_text)
+        return _finish(post_urn, "image")
     if not media.get("gif"):
         raise LinkedInError("LinkedIn posts need the animated GIF; none was rendered")
     urn = _upload_image(media["gif"])
-    post_urn = _post(text, urn, title)
-    return {"id": post_urn, "url": f"https://www.linkedin.com/feed/update/{post_urn}/", "media": "gif",
-            "as": active_profile()}
+    post_urn = _post_with_mention_fallback(text, urn, title, fallback_text)
+    return _finish(post_urn, "gif")
 
 
 def stats(post_urns):
