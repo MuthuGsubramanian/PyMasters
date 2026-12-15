@@ -19,6 +19,14 @@ _thread = None
 
 
 def ensure_tables(conn) -> None:
+    # Check read-only first: running CREATE TABLE IF NOT EXISTS + commit() every 60s
+    # opens a SQLite write transaction on idle minutes and triggers unnecessary WAL
+    # checkpoints & Litestream GCS Class A writes.
+    exists = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='job_runs'"
+    ).fetchone()
+    if exists:
+        return
     conn.execute("CREATE TABLE IF NOT EXISTS job_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, job TEXT NOT NULL, window TEXT NOT NULL,"
                  " status TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT, result TEXT, UNIQUE(job, window))")
     conn.commit()
@@ -41,13 +49,24 @@ def _due(spec: dict, now: datetime) -> str | None:
 def tick(db_path: str, now: datetime | None = None) -> list:
     """Run every due job that has not run in its window yet. Returns the names that ran."""
     now = now or datetime.utcnow()
+    due_jobs = []
+    for name, spec in list(JOBS.items()):
+        window = _due(spec, now)
+        if window:
+            due_jobs.append((name, spec, window))
+    if not due_jobs:
+        return []
     ran = []
     conn = sqlite3.connect(db_path)
     try:
         ensure_tables(conn)
-        for name, spec in list(JOBS.items()):
-            window = _due(spec, now)
-            if not window:
+        for name, spec, window in due_jobs:
+            # Read-only pre-check: avoid opening a write transaction (INSERT OR IGNORE + commit)
+            # on the ~1,436 idle minutes/day when the job already ran in this window.
+            already = conn.execute(
+                "SELECT 1 FROM job_runs WHERE job = ? AND window = ?", [name, window]
+            ).fetchone()
+            if already:
                 continue
             try:
                 cur = conn.execute("INSERT OR IGNORE INTO job_runs (job, window, status, started_at) VALUES (?, ?, 'running', ?)",

@@ -246,7 +246,13 @@ class _FakeEmbedder:
 class _FastEmbedder:
     def __init__(self, model_name=MODEL_NAME):
         from fastembed import TextEmbedding  # lazy — big import
-        self._model = TextEmbedding(model_name)
+        # Cap ONNXRuntime thread count on small VMs (e2-micro 1 GB RAM) so
+        # concurrent/cold queries don't spawn extra thread pools & trigger swap stalls.
+        threads = int(os.environ.get("SEMANTIC_EMBED_THREADS", "1"))
+        try:
+            self._model = TextEmbedding(model_name, threads=threads)
+        except TypeError:
+            self._model = TextEmbedding(model_name)
 
     def embed(self, texts):
         # Small batches are load-bearing: fastembed's default (256 docs ×
@@ -281,6 +287,8 @@ class SemanticIndex:
         self.neighbors = {}     # id -> [(id, score), ...]
         self.inbound = {}       # id -> [ids whose next_unlock == id]
         self._helix = None
+        self._query_cache = {}  # normalized query -> L2-normalized embedding (bounded LRU)
+        self._query_cache_max = 256
 
     # -- lifecycle ----------------------------------------------------------
 
@@ -430,11 +438,21 @@ class SemanticIndex:
     # -- queries -------------------------------------------------------------
 
     def _embed_query(self, text):
+        norm_key = " ".join((text or "").strip().lower().split())
+        cached = self._query_cache.get(norm_key)
+        if cached is not None:
+            return cached
         if self._embedder is None:
             self._embedder = _FakeEmbedder() if _fake_embed() else _FastEmbedder()
         v = self._embedder.embed([text])[0]
         n = np.linalg.norm(v)
-        return v / (n or 1.0)
+        vec = v / (n or 1.0)
+        if norm_key:
+            if len(self._query_cache) >= self._query_cache_max:
+                # Evict oldest inserted entry (Python 3.7+ dict preserves insertion order)
+                self._query_cache.pop(next(iter(self._query_cache)), None)
+            self._query_cache[norm_key] = vec
+        return vec
 
     def _record(self, lid, score=None, reason=None):
         l = self.lessons[self.by_id[lid]]

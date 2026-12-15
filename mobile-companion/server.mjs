@@ -28,6 +28,55 @@ Rules:
 - Warm Tamil greetings like "Vanakkam" or "Nanba" are welcome occasionally, but NEVER use any Hindi words.
 - Include short, runnable Python 3 examples (under 15 lines) and explain *why* the code works.`;
 
+// Cost guard: bound unauthenticated Vertex AI calls per IP and cache identical short questions.
+const TUTOR_RATE_WINDOW_MS = 10 * 60 * 1000;
+const TUTOR_RATE_MAX = 15;
+const TUTOR_CACHE_TTL_MS = 60 * 60 * 1000;
+const TUTOR_CACHE_MAX = 100;
+const tutorHitsByIp = new Map();
+const tutorReplyCache = new Map();
+
+function clientIp(req) {
+  const xff = req.headers['x-forwarded-for'];
+  if (typeof xff === 'string' && xff.trim()) return xff.split(',')[0].trim();
+  return req.socket?.remoteAddress || 'unknown';
+}
+
+function isTutorRateLimited(ip) {
+  const now = Date.now();
+  const cutoff = now - TUTOR_RATE_WINDOW_MS;
+  const recent = (tutorHitsByIp.get(ip) || []).filter((t) => t > cutoff);
+  if (recent.length >= TUTOR_RATE_MAX) {
+    tutorHitsByIp.set(ip, recent);
+    return true;
+  }
+  recent.push(now);
+  tutorHitsByIp.set(ip, recent);
+  if (tutorHitsByIp.size > 1000) {
+    for (const [k, ts] of tutorHitsByIp) {
+      if (!ts.length || ts[ts.length - 1] <= cutoff) tutorHitsByIp.delete(k);
+    }
+  }
+  return false;
+}
+
+function getCachedTutorReply(key) {
+  const hit = tutorReplyCache.get(key);
+  if (!hit) return null;
+  if (Date.now() > hit.exp) {
+    tutorReplyCache.delete(key);
+    return null;
+  }
+  return hit.reply;
+}
+
+function setCachedTutorReply(key, reply) {
+  if (tutorReplyCache.size >= TUTOR_CACHE_MAX) {
+    tutorReplyCache.delete(tutorReplyCache.keys().next().value);
+  }
+  tutorReplyCache.set(key, { reply, exp: Date.now() + TUTOR_CACHE_TTL_MS });
+}
+
 let aiClient = null;
 function getGenAI() {
   if (aiClient) return aiClient;
@@ -142,10 +191,21 @@ const server = http.createServer(async (req, res) => {
   // Standalone pocket Gemini tutor fallback endpoint
   if (req.method === 'POST' && url.pathname === '/api/tutor') {
     try {
+      const ip = clientIp(req);
+      if (isTutorRateLimited(ip)) {
+        return sendJson(res, 429, {
+          error: 'Too many tutor requests — please wait a few minutes or continue in pymasters.net.',
+        });
+      }
       const body = await readJsonBody(req);
       const message = String(body.message || '').trim().slice(0, 2000);
       if (!message) {
         return sendJson(res, 400, { error: 'Please enter a Python question.' });
+      }
+      const cacheKey = message.toLowerCase().replace(/\s+/g, ' ');
+      const cached = getCachedTutorReply(cacheKey);
+      if (cached) {
+        return sendJson(res, 200, { reply: cached, cached: true });
       }
       const ai = getGenAI();
       const response = await ai.models.generateContent({
@@ -158,6 +218,9 @@ const server = http.createServer(async (req, res) => {
         },
       });
       const reply = response?.text || 'Let us trace that Python snippet step by step — try running it in the Code Lab tab!';
+      if (response?.text) {
+        setCachedTutorReply(cacheKey, reply);
+      }
       return sendJson(res, 200, { reply });
     } catch (err) {
       console.error('Tutor API error:', err?.message || err);

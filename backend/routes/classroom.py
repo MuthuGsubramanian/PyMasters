@@ -371,9 +371,29 @@ def _module_rank(track: str, module: str) -> tuple:
 _static_lessons_cache: dict = {}
 
 
+# Cache the static lessons directory signature for a short TTL in non-prod (or permanently
+# in production where lessons are baked into the immutable Docker image) so every catalog
+# request does not execute ~560 stat() syscalls against the e2-micro disk.
+_sig_cache: dict = {}  # str(base) -> (checked_at_monotonic, sig)
+
+
 def _lessons_signature(base: Path) -> float:
     """Cheap change-signature: newest mtime across track dirs + their json files.
     Detects added/removed/edited lesson files without reparsing them."""
+    import time as _time
+    key = str(base)
+    is_prod_default = (
+        os.getenv("PYMASTERS_ENV", "").strip().lower() == "production"
+        and base.resolve() == LESSONS_DIR.resolve()
+    )
+    cached = _sig_cache.get(key)
+    if cached is not None:
+        checked_at, sig = cached
+        if is_prod_default:
+            return sig
+        # In tests/dev, keep instant invalidation when a custom dir is passed, or 2s TTL on default dir.
+        if base == LESSONS_DIR and (_time.monotonic() - checked_at) < 2.0:
+            return sig
     newest = 0.0
     try:
         for track_dir in base.iterdir():
@@ -385,6 +405,7 @@ def _lessons_signature(base: Path) -> float:
                         newest = m
     except OSError:
         pass
+    _sig_cache[key] = (_time.monotonic(), newest)
     return newest
 
 
@@ -840,7 +861,7 @@ def chat_stream(request: ChatRequest, caller: str = Depends(get_current_user_id)
 
 
 @router.get("/lessons")
-def list_lessons(user_id: str = None, lang: str = None, authorization: str = Header(None)):
+def list_lessons(response: Response, user_id: str = None, lang: str = None, authorization: str = Header(None)):
     """
     List all available lessons, personalized to the user's onboarding profile.
 
@@ -930,6 +951,12 @@ def list_lessons(user_id: str = None, lang: str = None, authorization: str = Hea
             lessons = [{**l, **{k: {c: t for c, t in l[k].items() if c in keep} or l[k]
                                 for k in ("title", "description") if isinstance(l.get(k), dict)}}
                        for l in lessons]
+
+        # Cache anonymous public catalog responses at browser & Cloudflare edge (5m)
+        # to save e2-micro CPU and keep outbound traffic inside GCP's 1 GB/month free tier.
+        if not effective_user_id and not authorization:
+            response.headers["Cache-Control"] = "public, max-age=300, stale-while-revalidate=600"
+            response.headers["Vary"] = "Authorization"
 
         if effective_user_id:
             try:
@@ -1264,6 +1291,7 @@ def lesson_under_the_hood(lesson_id: str, caller: str = Depends(get_current_user
 @router.get("/lesson/{lesson_id}")
 def get_lesson(
     lesson_id: str,
+    response: Response,
     user_id: Optional[str] = Query(default=None),
     authorization: str = Header(None),
 ):
@@ -1304,6 +1332,9 @@ def get_lesson(
     # Personalise only for the VERIFIED caller (security fix 2026-11-02): the ?user_id= param used to load
     # any user's profile (language, skill, mastery) and trigger translations on their behalf.
     if not user_id or not verified_user_id or str(user_id) != str(verified_user_id):
+        if not authorization and lesson.get("track") not in ENTERPRISE_TRACKS:
+            response.headers["Cache-Control"] = "public, max-age=300, stale-while-revalidate=600"
+            response.headers["Vary"] = "Authorization"
         return lesson
     user_id = verified_user_id
 

@@ -153,7 +153,7 @@ def stage_2_narrative(job_id, outline, user_id, directive=""):
         f"You are writing the narrative content for a PyMasters lesson titled: '{title}'.\n"
         f"Learning objectives: {', '.join(objectives)}\n"
         f"Key concepts: {', '.join(key_concepts)}\n\n"
-        "Write an engaging story-based explanation in structured Markdown. Use:\n"
+        "Write an engaging, thorough story-based explanation in structured Markdown (at least 1000 characters, 3-4 clear sections). Use:\n"
         "- ## headings for sections\n"
         "- Bullet points for lists\n"
         "- | tables | for comparisons\n"
@@ -188,16 +188,21 @@ def stage_2_narrative(job_id, outline, user_id, directive=""):
     narrative = _extract_json(raw_message)
     narrative.setdefault("ta", "")
 
-    # Ensure at minimum an English variant exists
-    if "en" not in narrative or not isinstance(narrative.get("en"), str):
-        narrative = {
-            "en": (
-                f"## {outline.get('title', 'Lesson')}\n\n"
-                f"{outline.get('description', '')}\n\n"
-                + "\n".join(f"- {obj}" for obj in objectives)
-            ),
-            "ta": "",
-        }
+    # Ensure at minimum an English variant exists. If the model returned rich Markdown
+    # directly instead of wrapping it in JSON, preserve it instead of collapsing to a stub.
+    if "en" not in narrative or not isinstance(narrative.get("en"), str) or not narrative["en"].strip():
+        stripped_raw = (raw_message or "").strip()
+        if len(stripped_raw) >= 400 and not stripped_raw.startswith("{"):
+            narrative = {"en": stripped_raw, "ta": ""}
+        else:
+            narrative = {
+                "en": (
+                    f"## {outline.get('title', 'Lesson')}\n\n"
+                    f"{outline.get('description', '')}\n\n"
+                    + "\n".join(f"- {obj}" for obj in objectives)
+                ),
+                "ta": "",
+            }
 
     _update_job_status(job_id, "stage_2_complete", stage_data={"narrative_keys": list(narrative.keys())})
     return narrative

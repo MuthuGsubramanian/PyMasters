@@ -1,10 +1,12 @@
 # Litestream config — continuous SQLite replication to GCS.
 # Cost-optimized for GCP Always Free tier (5,000 Class A ops/month):
-#   - sync-interval: 30m (~1,440 Class A writes/month)
+#   - checkpoint-interval: 30m (without this, default 1m creates ~30 WAL files per 30m sync = ~43k Class A ops/mo!)
+#   - sync-interval: 30m (~1,440 Class A writes/month max)
 #   - snapshot-interval: 24h (~30 Class A writes/month)
 #   - retention-check-interval: 720h (GCS Object Lifecycle deletes >4d objects for $0 / 0 Class A ops)
 dbs:
   - path: /app/data/pymasters.db
+    checkpoint-interval: 30m
     replicas:
       - type: gcs
         bucket: pymasters-app-db

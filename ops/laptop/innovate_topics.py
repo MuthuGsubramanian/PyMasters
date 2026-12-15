@@ -384,8 +384,34 @@ def _child_env() -> dict:
             if not (k.startswith("CLAUDECODE") or k in ("CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT"))}
 
 
+# Normalize common domain-pillar aliases that fallback LLMs emit into real PyMasters track slugs.
+TRACK_ALIASES = {
+    "ai_finance": "ai_engineering",
+    "ai_in_finance": "ai_engineering",
+    "finance_ai": "ai_engineering",
+    "ai_risk": "machine_learning",
+    "ai_in_risk": "machine_learning",
+    "risk_ai": "machine_learning",
+    "ai_banking": "ai_engineering",
+    "ai_cards": "ai_engineering",
+    "ai_consumer_cards": "ai_engineering",
+    "consumer_banking": "ai_engineering",
+    "ai_around_the_world": "trending_ai",
+    "ai_world": "trending_ai",
+    "ai_key_concepts": "ai_fundamentals",
+    "key_concepts": "ai_fundamentals",
+    "llm_engineering": "ai_engineering",
+    "agents": "ai_agents",
+    "python_basics": "python_fundamentals",
+    "data_science": "working_with_data",
+}
+
+_CLAUDE_AUTH_FAILED = False
+
+
 def claude_run(prompt: str, cwd: Path, timeout: int) -> str | None:
-    if not shutil.which("claude"):
+    global _CLAUDE_AUTH_FAILED
+    if _CLAUDE_AUTH_FAILED or not shutil.which("claude"):
         return None
     cmd = ["claude", "--dangerously-skip-permissions", "-p", prompt, "--output-format", "json"]
     if os.environ.get("INNOVATE_CLAUDE_MODEL"):
@@ -405,7 +431,10 @@ def claude_run(prompt: str, cwd: Path, timeout: int) -> str | None:
         log(f"claude: exit {r.returncode}, non-JSON output: {(r.stdout or r.stderr)[-300:]}")
         return None
     if data.get("is_error") or r.returncode != 0:
-        log(f"claude: error ({data.get('subtype')}): {str(data.get('result'))[:300]}")
+        err_msg = str(data.get("result"))[:300]
+        log(f"claude: error ({data.get('subtype')}): {err_msg}")
+        if "oauth" in err_msg.lower() or "authenticate" in err_msg.lower():
+            _CLAUDE_AUTH_FAILED = True
         return None
     log(f"claude: ok in {data.get('duration_ms', 0) / 1000:.0f}s, {data.get('num_turns')} turns, "
         f"${data.get('total_cost_usd', 0):.2f} (subscription; no GCP)")
@@ -568,6 +597,11 @@ Reply with ONLY a JSON array (no prose), {ask} objects, best first:
         c["id"] = re.sub(r"[^a-z0-9_]", "_", str(c.get("id") or c["title"]).lower()).strip("_")[:50]
         if not re.fullmatch(r"[a-z][a-z0-9_]{2,49}", c["id"]):
             continue
+        raw_track = str(c.get("track") or "").strip().lower().replace("-", "_").replace(" ", "_")
+        if raw_track not in track_list and raw_track in TRACK_ALIASES and TRACK_ALIASES[raw_track] in track_list:
+            c["track"] = TRACK_ALIASES[raw_track]
+        else:
+            c["track"] = raw_track
         if c.get("track") not in track_list:
             log(f"innovate: skip {c['id']}: unknown track {c.get('track')!r}")
             continue

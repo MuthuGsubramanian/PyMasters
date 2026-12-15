@@ -6,7 +6,7 @@ first use; until it is ready these endpoints return ready:false / [] and
 the frontend simply hides the feature.
 """
 
-from fastapi import APIRouter, Header, Query, Request
+from fastapi import APIRouter, Header, Query, Request, Response
 
 from ratelimit import SlidingWindowRateLimiter, enforce
 from semantic.store import get_index
@@ -57,6 +57,7 @@ def status():
 
 @router.get("/search")
 def search(request: Request,
+           response: Response,
            q: str = Query(..., min_length=2, max_length=200),
            k: int = Query(8, ge=1, le=25),
            authorization: str = Header(None)):
@@ -65,11 +66,15 @@ def search(request: Request,
     idx.ensure_started()
     if not idx.ready:
         return {"ready": False, "results": []}
+    if not authorization:
+        response.headers["Cache-Control"] = "public, max-age=300, stale-while-revalidate=600"
+        response.headers["Vary"] = "Authorization"
     return {"ready": True, "results": idx.search(q, k=k, allowed_tracks=_allowed_tracks(authorization))}
 
 
 @router.get("/related/{lesson_id}")
 def related(request: Request,
+            response: Response,
             lesson_id: str,
             k: int = Query(6, ge=1, le=12),
             authorization: str = Header(None)):
@@ -78,4 +83,7 @@ def related(request: Request,
     idx.ensure_started()
     if not idx.ready:
         return {"ready": False, "results": []}
+    if not authorization:
+        response.headers["Cache-Control"] = "public, max-age=300, stale-while-revalidate=600"
+        response.headers["Vary"] = "Authorization"
     return {"ready": True, "results": idx.related(lesson_id, k=k, allowed_tracks=_allowed_tracks(authorization))}

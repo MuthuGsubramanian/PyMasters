@@ -3,15 +3,17 @@
 # collide. Auth: VM service account via the metadata server (no keys).
 dbs:
   - path: /app/data/pymasters.db
+    # Match checkpoint-interval to sync-interval: Litestream's default 1m checkpoint created
+    # ~30 separate 471-byte WAL segments per 30m sync (~43k Class A WriteObject calls/mo vs 5k free).
+    checkpoint-interval: 30m
     replicas:
       - type: gcs
         bucket: pymasters-app-db
         path: vm/pymasters.db
-        retention: 168h
+        retention: 96h
         snapshot-interval: 24h
-        # Free tier: GCS allows 5,000 Class A operations/month. sync-interval 1s cost ~150k/month
-        # (~INR 60/month over the free tier) for a 3.4 MB DB on a durable persistent disk.
-        # 30m keeps an off-site copy at most 30 minutes behind (about 2.9k ops/month max); the ops laptop also pulls a full
-        # nightly backup.
+        # Free tier: GCS allows 5,000 Class A operations/month.
+        # 30m checkpoint + 30m sync keeps an off-site copy at most 30 minutes behind (~1.4k ops/month max);
+        # GCS 4-day Object Lifecycle handles cleanup for $0 / 0 Class A ops.
         sync-interval: 30m
-        retention-check-interval: 24h
+        retention-check-interval: 720h
