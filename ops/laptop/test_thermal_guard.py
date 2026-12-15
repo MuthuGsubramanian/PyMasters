@@ -57,11 +57,11 @@ def test_thawing_the_units_also_resumes_sigstopped_processes(stopped_sleeper, mo
 def test_a_guard_starting_hot_keeps_heavy_work_frozen(monkeypatch, temp, frozen):
     # 2026-11-03 20:04: a restarted guard thawed everything at 94 C and needed 15 s to pause again (100 C trip).
     calls = []
-    monkeypatch.setattr(thermal_guard, "signal_units", lambda sig: calls.append(sig) or 0)
+    monkeypatch.setattr(thermal_guard, "signal_units", lambda sig, cgroups=None: calls.append((sig, cgroups)) or 0)
     monkeypatch.setattr(thermal_guard, "log", lambda _m: None)
     monkeypatch.setattr(thermal_guard, "temps", lambda: {"acpitz": temp})
     assert thermal_guard.start_state() is frozen
-    assert calls == [signal.SIGSTOP if frozen else signal.SIGCONT]
+    assert (signal.SIGSTOP if frozen else signal.SIGCONT, None) in calls
 
 
 def test_thaw_works_when_systemctl_hangs(tmp_path, monkeypatch):
@@ -83,8 +83,9 @@ def test_thaw_works_when_systemctl_hangs(tmp_path, monkeypatch):
 
 def test_stopping_the_guard_thaws_heavy_work(monkeypatch):
     calls = []
-    monkeypatch.setattr(thermal_guard, "signal_units", lambda sig: calls.append(sig) or 0)
+    monkeypatch.setattr(thermal_guard, "signal_units", lambda sig, cgroups=None: calls.append((sig, cgroups)) or 0)
     monkeypatch.setattr(thermal_guard, "log", lambda _m: None)
     with pytest.raises(SystemExit):
         thermal_guard.on_term(signal.SIGTERM, None)
-    assert calls == [signal.SIGCONT]
+    assert (signal.SIGCONT, None) in calls
+    assert (signal.SIGCONT, thermal_guard.EMERGENCY_CGROUPS) in calls

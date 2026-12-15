@@ -14,7 +14,7 @@ from pathlib import Path
 
 from socialbot import briefs, config, llm
 
-BANNED = ["game-changer", "game changer", "unlock", "supercharge", "dive in", "dive into", "delve", "in today's world",
+BANNED = ["game-changer", "game changer", "unlock", "supercharge", "dive in", "dive into", "dive deeper", "delve", "in today's world",
           "revolutioniz", "level up", "mind-blowing", "mind blowing", "secret sauce", "ever wondered", "buckle up",
           "spidey", "superhero", "avengers", "iron man", "chai rota", "restaurant bill", "cricket tournament", "kiddy",
           "why it sounds complicated", "the old mental model", "the clear model", "step 1 (the bottleneck)",
@@ -86,6 +86,7 @@ def _limits():
 # numpy's OpenBLAS starts a thread per core at import; under RLIMIT_NPROC that fails and kills the snippet.
 _ONE_THREAD = {k: "1" for k in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS")}
 SOCIAL_VENV_PY = Path.home() / "pymasters-ops/social-venv/bin/python"
+BACKEND_VENV_PY = Path.home() / "pymasters-ops/backend-venv/bin/python"
 
 
 def snippet_python():
@@ -98,14 +99,31 @@ def snippet_python():
 
 def run_snippet(code, timeout=10):
     """Run self-contained code in a throwaway dir with resource limits and a minimal env. Returns (ok, stdout, err)."""
+    code = _normalize_code(code)
     if re.search(r"\binput\s*\(|requests\.|urllib|socket|subprocess|os\.system|shutil\.rmtree", code):
         return None, "", "skipped (I/O or network)"
+    py = snippet_python()
     with tempfile.TemporaryDirectory() as d:
         try:
-            p = subprocess.run([snippet_python(), "-I", "-c", code], cwd=d, capture_output=True, text=True, timeout=timeout,
+            p = subprocess.run([py, "-I", "-c", code], cwd=d, capture_output=True, text=True, timeout=timeout,
                                env={"PATH": "/usr/bin:/bin", "HOME": d, **_ONE_THREAD}, preexec_fn=_limits)
         except subprocess.TimeoutExpired:
             return False, "", "timed out"
+        # Retry in backend-venv (which has pandas, scikit-learn, matplotlib matching the prod sandbox)
+        # when social-venv lacks an ML/data package.
+        if (
+            p.returncode != 0
+            and "ModuleNotFoundError" in p.stderr
+            and BACKEND_VENV_PY.exists()
+            and os.access(BACKEND_VENV_PY, os.X_OK)
+            and str(BACKEND_VENV_PY) != py
+        ):
+            try:
+                p = subprocess.run([str(BACKEND_VENV_PY), "-I", "-c", code], cwd=d, capture_output=True, text=True,
+                                   timeout=timeout, env={"PATH": "/usr/bin:/bin", "HOME": d, **_ONE_THREAD},
+                                   preexec_fn=_limits)
+            except subprocess.TimeoutExpired:
+                return False, "", "timed out"
     return p.returncode == 0, p.stdout, p.stderr[-300:]
 
 

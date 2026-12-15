@@ -23,6 +23,7 @@ import time
 from datetime import datetime
 
 PAUSE_AT, RESUME_AT, ALERT_AT = 80.0, 68.0, 90.0
+EMERGENCY_AT, EMERGENCY_RESUME_AT = 88.0, 72.0
 MIN_PAUSE_S = 90    # this laptop heats/cools in seconds; short pauses just oscillate
 # The status email is light; never freeze it. The slice holds every heavy job started via ~/pymasters-ops/heavy.
 LOG = os.path.expanduser("~/pymasters-ops/thermal.log")
@@ -33,6 +34,8 @@ UID = os.getuid()
 _USER_CG = f"/sys/fs/cgroup/user.slice/user-{UID}.slice/user@{UID}.service"
 HEAVY_CGROUPS = [f"{_USER_CG}/pymasters.slice/pymasters-heavy.slice",        # every heavy job incl. the social bot
                  f"{_USER_CG}/app.slice/pymasters-social.service"]          # legacy placement, if still there
+EMERGENCY_CGROUPS = [f"{_USER_CG}/eternity.slice/eternity-work.slice",       # local llama-server / heavy AI work
+                     f"{_USER_CG}/app.slice/eternity-voiced.service"]        # whisper-cli CPU spikes
 
 
 def temps():
@@ -95,11 +98,11 @@ def _pids(cg):
     return pids
 
 
-def signal_units(sig):
+def signal_units(sig, cgroups=None):
     """Freeze (SIGSTOP) / thaw (SIGCONT) each heavy cgroup subtree via cgroup.freeze, which also catches children
     spawned later (podman containers placed in the slice, browser renderers, ...)."""
     n = 0
-    for cg in HEAVY_CGROUPS:
+    for cg in (HEAVY_CGROUPS if cgroups is None else cgroups):
         if not os.path.isdir(cg):
             continue
         try:
@@ -143,13 +146,15 @@ def notify(msg):
 def on_term(_signum, _frame):
     """A stopped guard must not leave work frozen with nobody watching to thaw it."""
     signal_units(signal.SIGCONT)
-    log("guard stopping: heavy work thawed")
+    signal_units(signal.SIGCONT, EMERGENCY_CGROUPS)
+    log("guard stopping: heavy and emergency work thawed")
     raise SystemExit(0)
 
 
 def start_state():
     """Thaw work a previous guard instance left frozen, but only if the laptop is already cool; a guard (re)started
     while hot freezes first. Returns True when starting paused."""
+    signal_units(signal.SIGCONT, EMERGENCY_CGROUPS)
     t = temps()
     hot = t.get("acpitz") or t.get("k10temp") or 0
     if hot > RESUME_AT:
@@ -166,7 +171,9 @@ def main():
     signal.signal(signal.SIGTERM, on_term)
     paused = start_state()
     paused_at = time.time() if paused else 0
-    log(f"guard started (pause >= {PAUSE_AT}C, resume <= {RESUME_AT}C, alert >= {ALERT_AT}C)")
+    emergency_paused = False
+    emergency_at = 0
+    log(f"guard started (pause >= {PAUSE_AT}C, resume <= {RESUME_AT}C, emergency >= {EMERGENCY_AT}C, alert >= {ALERT_AT}C)")
     while True:
         t = temps()
         window = (window + [t.get("acpitz") or t.get("k10temp") or 0])[-3:]   # ~15 s moving average
@@ -181,6 +188,16 @@ def main():
                 n = signal_units(signal.SIGCONT)
                 paused = False
                 log(f"RESUME heavy work at {hot:.0f}C ({n} processes)")
+        if not emergency_paused and hot >= EMERGENCY_AT:
+            n = signal_units(signal.SIGSTOP, EMERGENCY_CGROUPS)
+            emergency_paused, emergency_at = True, time.time()
+            log(f"EMERGENCY PAUSE AI/voice cgroups at {hot:.0f}C ({n} processes) temps={t}")
+        elif emergency_paused:
+            signal_units(signal.SIGSTOP, EMERGENCY_CGROUPS)
+            if hot <= EMERGENCY_RESUME_AT and time.time() - emergency_at >= 30:
+                n = signal_units(signal.SIGCONT, EMERGENCY_CGROUPS)
+                emergency_paused = False
+                log(f"EMERGENCY RESUME AI/voice cgroups at {hot:.0f}C ({n} processes)")
         if hot >= ALERT_AT and time.time() - last_alert > 120:
             last_alert = time.time()
             log(f"ALERT {hot:.0f}C (critical trip is 100C) temps={t} top={top_cpu()}")
